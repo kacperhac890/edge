@@ -1,14 +1,16 @@
-import { NextResponse } from "next/server";
-import { recheckUpcoming, runAnalysis, RunBusyError, settleDue } from "@/server/engine/pipeline";
+import { after, NextResponse } from "next/server";
+import { warsawDate } from "@/lib/time";
+import { recheckUpcoming, RunBusyError, settleDue } from "@/server/engine/pipeline";
+import { driveJob, startJob } from "@/server/jobs";
 import { env } from "@/server/env";
 import { cronAuthorized } from "@/server/lib/guard";
-import { purgeExpiredCache } from "@/server/lib/http";
 
 export const maxDuration = 300;
 
 /**
  * External scheduler entry points (Vercel Cron, system cron, GitHub Actions):
- *   GET /api/cron/daily | /api/cron/recheck | /api/cron/settle
+ *   GET /api/cron/daily | /api/cron/recheck | /api/cron/settle | /api/cron/upkeep
+ * daily starts today's analysis job (it runs in passes after the response).
  * with `Authorization: Bearer $CRON_SECRET`.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ job: string }> }) {
@@ -18,11 +20,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ job: string }> 
   try {
     switch (job) {
       case "daily": {
-        await settleDue();
-        const r = await runAnalysis({ trigger: "schedule" });
-        await purgeExpiredCache();
-        return NextResponse.json({ runId: r.runId, status: r.status, counts: r.counts });
+        const j = await startJob(warsawDate(), "schedule");
+        after(() => driveJob(j.id));
+        return NextResponse.json({ job: j.id, date: j.date }, { status: 202 });
       }
+      case "upkeep":
+        return NextResponse.json({ settled: await settleDue(), rechecked: await recheckUpcoming() });
       case "recheck":
         return NextResponse.json(await recheckUpcoming());
       case "settle":

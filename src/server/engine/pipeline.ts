@@ -18,6 +18,7 @@ import { analyseEvent, type AnalysisResult, type EventInput, type Quote } from "
 import { computeCoverage, type SourceAttempt } from "./coverage";
 import { collectStats, type ProviderTally, type TargetEvent } from "./stats-chain";
 import { lineupStatus } from "../providers/flashscore";
+import { deadlineHit } from "../lib/deadline";
 
 /**
  * The daily analysis run:
@@ -40,6 +41,8 @@ const STALE_RUN_MIN = 20;
 declare global {
   var __edgeRunLock: boolean | undefined;
   var __edgeRunProgress: RunProgress | undefined;
+  /** Called with each step's label as the run reaches it (the analysis job stores it for the UI). */
+  var __edgeStepHook: ((label: string) => void) | undefined;
 }
 
 export interface RunProgress {
@@ -81,6 +84,7 @@ class Steps {
   async run<T>(key: string, label: string, fn: () => Promise<{ value: T; status?: RunStep["status"]; detail: string }>): Promise<T> {
     const started = Date.now();
     if (globalThis.__edgeRunProgress) globalThis.__edgeRunProgress = { ...globalThis.__edgeRunProgress, step: label };
+    globalThis.__edgeStepHook?.(label);
     try {
       const r = await fn();
       this.list.push({ key, label, status: r.status ?? "ok", startedAt: new Date(started).toISOString(), ms: Date.now() - started, detail: r.detail });
@@ -138,9 +142,25 @@ export interface RunOutcome {
   status: "ok" | "warn" | "error";
   counts: RunCounts;
   steps: RunStep[];
+  /** Warm-up passes only: false when the pass ran out of time before every source was fetched. */
+  warmComplete?: boolean;
 }
 
-export async function runAnalysis(opts: { trigger: Trigger; asOf?: Date; slateDate?: string; settings?: Settings; narratives?: boolean } = { trigger: "manual" }): Promise<RunOutcome> {
+interface RunOpts {
+  trigger: Trigger;
+  asOf?: Date;
+  slateDate?: string;
+  settings?: Settings;
+  narratives?: boolean;
+  /**
+   * Warm-up pass: fetch the calendar, odds and statistics into the caches and stop —
+   * no run row, no analyses, no coupons. Lets a serverless deployment spread one
+   * day's downloads over several short invocations before the real run.
+   */
+  warmOnly?: boolean;
+}
+
+export async function runAnalysis(opts: RunOpts = { trigger: "manual" }): Promise<RunOutcome> {
   if (globalThis.__edgeRunLock) throw new RunBusyError();
   globalThis.__edgeRunLock = true;
   globalThis.__edgeRunProgress = { slateDate: opts.slateDate ?? warsawDate(opts.asOf ?? new Date()), step: "Start", startedAt: new Date().toISOString() };
@@ -152,7 +172,8 @@ export async function runAnalysis(opts: { trigger: Trigger; asOf?: Date; slateDa
   }
 }
 
-async function runLocked(opts: { trigger: Trigger; asOf?: Date; slateDate?: string; settings?: Settings; narratives?: boolean }): Promise<RunOutcome> {
+async function runLocked(opts: RunOpts): Promise<RunOutcome> {
+  const warm = Boolean(opts.warmOnly);
   const db = await getDb();
   const asOf = opts.asOf ?? new Date();
   const slateDate = opts.slateDate ?? warsawDate(asOf);
@@ -169,26 +190,28 @@ async function runLocked(opts: { trigger: Trigger; asOf?: Date; slateDate?: stri
   const running = await db.select({ id: schema.analysisRuns.id }).from(schema.analysisRuns).where(eq(schema.analysisRuns.status, "running"));
   if (running.length) throw new RunBusyError();
 
-  const [run] = await db
-    .insert(schema.analysisRuns)
-    .values({
-      slateDate,
-      mode: providers.mode,
-      trigger: opts.trigger,
-      status: "running",
-      asOf: asOf.toISOString(),
-      startedAt: new Date().toISOString(),
-      steps: [],
-      settings,
-    })
-    .returning({ id: schema.analysisRuns.id });
+  const [run] = warm
+    ? [{ id: 0 }]
+    : await db
+        .insert(schema.analysisRuns)
+        .values({
+          slateDate,
+          mode: providers.mode,
+          trigger: opts.trigger,
+          status: "running",
+          asOf: asOf.toISOString(),
+          startedAt: new Date().toISOString(),
+          steps: [],
+          settings,
+        })
+        .returning({ id: schema.analysisRuns.id });
   const runId = run.id;
   const steps = new Steps();
   const counts: RunCounts = { fetched: 0, analysed: 0, rejected: 0, qualified: 0, high: 0, moderate: 0, low: 0, coupons: 0, couponsNew: 0 };
   let warn = false;
   const providerLog: Array<{ role: "calendar" | "odds" | "stats"; t: ProviderTally; requests?: number; cacheHits?: number }> = [];
   const flushProviders = async () => {
-    if (!providerLog.length) return;
+    if (!providerLog.length || warm) return;
     const now = new Date().toISOString();
     await db
       .insert(schema.providerRuns)
@@ -358,7 +381,7 @@ async function runLocked(opts: { trigger: Trigger; asOf?: Date; slateDate?: stri
       if (newMappings.length) {
         for (const part of chunk(newMappings, 200)) await db.insert(schema.eventMappings).values(part).onConflictDoNothing();
       }
-      for (const part of chunk(quoteRows, 1000)) await db.insert(schema.oddsQuotes).values(part);
+      if (!warm) for (const part of chunk(quoteRows, 1000)) await db.insert(schema.oddsQuotes).values(part);
       if (errors.length) warn = true;
       if (!byEvent.size && errors.length) throw new Error(errors.join("; "));
       return {
@@ -455,6 +478,8 @@ async function runLocked(opts: { trigger: Trigger; asOf?: Date; slateDate?: stri
         detail: `Dossier dla ${out.size} z ${candidates.length} kandydatów (kurs w przedziale)${skipped ? ` · ${skipped} pominiętych (limit zapytań)` : ""}${failed ? ` · ${failed} błędów` : ""}`,
       };
     });
+
+    if (warm) return { runId: 0, status: "ok", counts, steps: steps.list, warmComplete: !deadlineHit() };
 
     await steps.run("squads", "Składy i absencje", async () => {
       let confirmed = 0;
@@ -678,6 +703,8 @@ async function runLocked(opts: { trigger: Trigger; asOf?: Date; slateDate?: stri
     return { runId, status, counts, steps: steps.list };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    // A warm-up pass that failed for any other reason than time leaves it to the real run to report.
+    if (warm) return { runId: 0, status: "warn", counts, steps: steps.list, warmComplete: !deadlineHit() };
     logger.error("analysis run failed", { runId, error: msg });
     await db
       .update(schema.analysisRuns)

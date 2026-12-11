@@ -42,7 +42,7 @@ function friendly(e: string) {
 
 type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
-export function SettingsForm({ initial }: { initial: Settings }) {
+export function SettingsForm({ initial, readOnly }: { initial: Settings; readOnly?: boolean }) {
   const router = useRouter();
   const [s, setS] = useState<Settings>(initial);
   const [status, setStatus] = useState<{ kind: "idle" | "saving" | "saved" | "error"; errors?: string[] }>({ kind: "idle" });
@@ -78,7 +78,9 @@ export function SettingsForm({ initial }: { initial: Settings }) {
   }
 
   return (
-    <form onSubmit={save} className="space-y-6" noValidate>
+    <form onSubmit={save} noValidate>
+      {/* A disabled fieldset locks every field and button for visitors without the admin password. */}
+      <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-6 border-0 p-0">
       <Group
         title="Kursy i kupony"
         note={Number.isFinite(minLegs) ? `Przy maks. kursie zdarzenia ${s.legOddsMax.toFixed(2).replace(".", ",")} kupon ≥ ${s.couponOddsMin.toFixed(2).replace(".", ",")} wymaga co najmniej ${minLegs} zdarzeń.` : "Uzupełnij kursy."}
@@ -171,6 +173,7 @@ export function SettingsForm({ initial }: { initial: Settings }) {
           </button>
         </div>
       </div>
+      </fieldset>
     </form>
   );
 }

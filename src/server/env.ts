@@ -24,6 +24,8 @@ export const env = {
   anthropicKey: read("ANTHROPIC_API_KEY"),
   anthropicModel: read("ANTHROPIC_MODEL") ?? "claude-opus-5-5",
   cronSecret: read("CRON_SECRET"),
+  /** Password for actions (analysis, settings, source checks) on a public deployment. */
+  adminPassword: read("EDGE_ADMIN_PASSWORD"),
   /** How many candidates per run get a stats dossier (each costs ~10 Flashscore requests). */
   dossierCap: Math.min(1500, Math.max(50, Number(read("EDGE_DOSSIER_CAP")) || 600)),
   scheduler: (read("EDGE_SCHEDULER") ?? "internal") as "internal" | "off",

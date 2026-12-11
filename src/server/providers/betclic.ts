@@ -2,7 +2,9 @@ import "server-only";
 import type { Sport } from "@/lib/domain";
 import { warsawDate } from "@/lib/time";
 import { env } from "../env";
+import { checkDeadline, DeadlineError } from "../lib/deadline";
 import { recordCall, SourceError } from "../lib/http";
+import { kvGet, kvSet } from "../lib/kv";
 import { logger } from "../lib/logger";
 import {
   BETCLIC_SPORT,
@@ -37,7 +39,10 @@ const BASE = "https://offering.begmedia.com/web/offering.access.api/offering.acc
 const PAGE = 40;
 const MAX_PAGES = 40;
 const CONCURRENCY = 3;
-const MIN_GAP_MS = 120;
+const MIN_GAP_MS = 100;
+/** Listing and match details are cached in the database, so the passes of one analysis share them. */
+const LIST_TTL_SEC = 10 * 60;
+const DETAIL_TTL_SEC = 15 * 60;
 const TIMEOUT_MS = 12_000;
 
 const HEADERS: Record<string, string> = {
@@ -82,6 +87,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   if (inFlight >= CONCURRENCY) await new Promise<void>((r) => queue.push(r));
   inFlight++;
   try {
+    checkDeadline();
     const wait = lastCall + MIN_GAP_MS - Date.now();
     lastCall = Math.max(Date.now(), lastCall + MIN_GAP_MS);
     if (wait > 0) await sleep(wait);
@@ -130,6 +136,7 @@ async function call(method: string, payload: Uint8Array, attempt = 0): Promise<U
         if (buf.length > 4_000_000) throw new SourceError(SOURCE, "Odpowiedź przekracza 4 MB");
       }
     } catch (e) {
+      if (e instanceof DeadlineError) throw e;
       const msg = e instanceof Error ? (e.name === "AbortError" ? "Przekroczono czas odpowiedzi" : e.message) : String(e);
       await recordCall(SOURCE, 0, msg);
       if (e instanceof SourceError && e.status && e.status < 500 && e.status !== 429) throw e;
@@ -147,15 +154,12 @@ async function call(method: string, payload: Uint8Array, attempt = 0): Promise<U
 
 // ───────────────────────────── listing ─────────────────────────────
 
-/** Short-lived cache so the calendar and odds steps of one run share a listing. */
-const listCache = new Map<string, { at: number; matches: BcMatch[] }>();
-
 async function listDay(sport: Sport, date: string): Promise<BcMatch[]> {
   const slug = BETCLIC_SPORT[sport];
   if (!slug) return [];
-  const key = `${slug}|${date}`;
-  const hit = listCache.get(key);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.matches;
+  const key = `${SOURCE}:list:${slug}|${date}`;
+  const hit = await kvGet<{ matches: BcMatch[] }>(key);
+  if (hit && Array.isArray(hit.value.matches)) return hit.value.matches;
   const out: BcMatch[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const frame = await call(
@@ -168,7 +172,7 @@ async function listDay(sport: Sport, date: string): Promise<BcMatch[]> {
     if (ms.length < PAGE || ms.some((m) => warsawDate(m.startTime) > date)) break;
   }
   const unique = [...new Map(out.map((m) => [m.id, m])).values()];
-  listCache.set(key, { at: Date.now(), matches: unique });
+  await kvSet(key, { matches: unique }, LIST_TTL_SEC);
   return unique;
 }
 
@@ -179,6 +183,7 @@ async function listAll(date: string, sports: Sport[]) {
     try {
       for (const m of await listDay(sport, date)) res.push({ sport, m });
     } catch (e) {
+      if (e instanceof DeadlineError) throw e;
       errors.push(`${sport}: ${e instanceof Error ? e.message : e}`);
     }
   }
@@ -232,7 +237,7 @@ export const betclicCalendar: CalendarProvider = {
   },
 };
 
-function buildOdds(sport: Sport, frame: Uint8Array, listed: BcMatch | null, asOf: Date): OddsEvent | null {
+function buildOdds(sport: Sport, frame: Uint8Array, listed: BcMatch | null, readAt: Date): OddsEvent | null {
   const { match, markets } = parseMatchDetail(frame);
   const m = match ?? listed;
   if (!m) return null;
@@ -240,7 +245,7 @@ function buildOdds(sport: Sport, frame: Uint8Array, listed: BcMatch | null, asOf
   if (!t) return null;
   // Betclic carries no per-price timestamp: the price is the live offer at the
   // moment we read it, so the read time is the honest "last update".
-  const lastUpdate = asOf.toISOString();
+  const lastUpdate = readAt.toISOString();
   return {
     source: SOURCE,
     sourceEventId: m.id,
@@ -253,7 +258,18 @@ function buildOdds(sport: Sport, frame: Uint8Array, listed: BcMatch | null, asOf
   };
 }
 
-const detail = (id: string) => call("MatchService/GetMatchWithNotification", concat([encodeVarintField(1, BigInt(id)), encodeStringField(2, "pl")]));
+const detailCall = (id: string) => call("MatchService/GetMatchWithNotification", concat([encodeVarintField(1, BigInt(id)), encodeStringField(2, "pl")]));
+
+/** A match's full offer, read from the cache when it is at most 15 minutes old; `readAt` is when Betclic served it. */
+async function detail(id: string): Promise<{ frame: Uint8Array; readAt: Date }> {
+  const key = `${SOURCE}:detail:${id}`;
+  const hit = await kvGet<{ b64: string; at: string }>(key);
+  if (hit && typeof hit.value.b64 === "string") return { frame: new Uint8Array(Buffer.from(hit.value.b64, "base64")), readAt: new Date(hit.value.at) };
+  const frame = await detailCall(id);
+  const readAt = new Date();
+  await kvSet(key, { b64: Buffer.from(frame).toString("base64"), at: readAt.toISOString() }, DETAIL_TTL_SEC);
+  return { frame, readAt };
+}
 
 export const betclicOdds: OddsProvider = {
   info: betclicInfo,
@@ -261,22 +277,27 @@ export const betclicOdds: OddsProvider = {
     const upcoming = (await listAll(date, sports)).filter(({ m }) => new Date(m.startTime) > asOf);
     const out: OddsEvent[] = [];
     let failed = 0;
+    let outOfTime = false;
     await Promise.all(
       upcoming.map(async ({ sport, m }) => {
         try {
-          const oe = buildOdds(sport, await detail(m.id), m, asOf);
+          const d = await detail(m.id);
+          const oe = buildOdds(sport, d.frame, m, d.readAt);
           if (oe && oe.quotes.length) out.push(oe);
-        } catch {
-          failed++;
+        } catch (e) {
+          if (e instanceof DeadlineError) outOfTime = true;
+          else failed++;
         }
       }),
     );
+    if (outOfTime) throw new DeadlineError();
     if (failed) logger.warn("betclic odds partial", { failed, total: upcoming.length });
     if (!out.length && failed) throw new SourceError(SOURCE, `Nie udało się pobrać kursów (${failed} błędów)`);
     return out;
   },
   async fetchEventOdds(sourceEventId, asOf) {
-    const frame = await detail(sourceEventId);
+    // Re-checks before kick-off want the live price, not a cached one.
+    const frame = await detailCall(sourceEventId);
     const slug = sportSlug(frame);
     const sport = (Object.keys(BETCLIC_SPORT) as Sport[]).find((k) => BETCLIC_SPORT[k] === slug);
     return sport ? buildOdds(sport, frame, null, asOf) : null;

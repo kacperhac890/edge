@@ -4,7 +4,7 @@ import { useState } from "react";
 import { LoaderCircle, PlugZap } from "lucide-react";
 import { cx } from "../ui";
 
-export function HealthButton({ id, disabled }: { id: string; disabled?: boolean }) {
+export function HealthButton({ id, disabled, locked }: { id: string; disabled?: boolean; locked?: boolean }) {
   const [s, setS] = useState<{ state: "idle" | "busy" | "done"; ok?: boolean; detail?: string }>({ state: "idle" });
   async function test() {
     setS({ state: "busy" });
@@ -21,9 +21,9 @@ export function HealthButton({ id, disabled }: { id: string; disabled?: boolean 
       <button
         type="button"
         onClick={test}
-        disabled={disabled || s.state === "busy"}
+        disabled={disabled || locked || s.state === "busy"}
         className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[0.8rem] text-ink-2 hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-40"
-        title={disabled ? "Najpierw ustaw klucz API w pliku .env" : "Sprawdź połączenie ze źródłem"}
+        title={locked ? "Test połączenia wymaga zalogowania" : disabled ? "Najpierw ustaw klucz API w pliku .env" : "Sprawdź połączenie ze źródłem"}
       >
         {s.state === "busy" ? <LoaderCircle className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />}
         Testuj połączenie

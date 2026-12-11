@@ -4,6 +4,7 @@ import type { Sport } from "@/lib/domain";
 import { warsawDate } from "@/lib/time";
 import { getDb, schema } from "../db";
 import { env } from "../env";
+import { checkDeadline, DeadlineError } from "../lib/deadline";
 import { recordCall, SourceError } from "../lib/http";
 import { logger } from "../lib/logger";
 import { SPORT_METRICS } from "@/lib/metrics";
@@ -81,6 +82,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   if (inFlight >= CONCURRENCY) await new Promise<void>((r) => queue.push(r));
   inFlight++;
   try {
+    checkDeadline();
     const wait = lastCall + MIN_GAP_MS - Date.now();
     lastCall = Math.max(Date.now(), lastCall + MIN_GAP_MS);
     if (wait > 0) await sleep(wait);
@@ -175,6 +177,7 @@ async function get(url: string, ttlSec: number, withSign: boolean): Promise<stri
       if (ttlSec > 0) await store(key, text, ttlSec);
       return text;
     } catch (e) {
+      if (e instanceof DeadlineError) throw e;
       lastErr = e;
       const status = e instanceof SourceError ? e.status : undefined;
       if (status === 429) fsCounters.rateLimited++;

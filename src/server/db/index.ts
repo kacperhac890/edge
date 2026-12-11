@@ -25,7 +25,15 @@ async function connect(): Promise<Db> {
       max: Number(process.env.DATABASE_POOL_MAX ?? 5),
     });
     const db = drizzle(pool, { schema });
-    await migrate(db, { migrationsFolder: MIGRATIONS });
+    // Serverless instances may start side by side: one migrates, the others wait for it.
+    const lock = await pool.connect();
+    try {
+      await lock.query("select pg_advisory_lock(727001)");
+      await migrate(db, { migrationsFolder: MIGRATIONS });
+    } finally {
+      await lock.query("select pg_advisory_unlock(727001)").catch(() => {});
+      lock.release();
+    }
     return db as unknown as Db;
   }
   const { PGlite } = await import("@electric-sql/pglite");

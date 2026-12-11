@@ -1,4 +1,5 @@
 import "server-only";
+import { currentJob, jobActive } from "./jobs";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import type { Bookmaker, Confidence, Market, Result, Selection, Sport } from "@/lib/domain";
 import { breakdown, calibration, cumulative, sampleVerdict, summarize, wilson, type CouponOutcome, type PickOutcome } from "@/lib/performance";
@@ -61,12 +62,12 @@ export async function runningRun(): Promise<RunRow | null> {
 }
 
 export async function engineStatus() {
-  const [last, running, settings] = await Promise.all([latestRun(), runningRun(), loadSettings()]);
+  const [last, running, settings, job] = await Promise.all([latestRun(), runningRun(), loadSettings(), currentJob()]);
   return {
     mode: appMode(),
     today: warsawDate(),
     last,
-    running: Boolean(running),
+    running: Boolean(running) || jobActive(job),
     analysisTime: settings.analysisTime,
     scheduler: env.scheduler,
     claude: Boolean(env.anthropicKey),

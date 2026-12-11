@@ -1,9 +1,9 @@
 import { warsawDate, warsawToUtc } from "@/lib/time";
 import { getDb, schema } from "./db";
 import { and, eq, gte } from "drizzle-orm";
-import { recheckUpcoming, runAnalysis, RunBusyError, settleDue } from "./engine/pipeline";
+import { recheckUpcoming, RunBusyError, settleDue } from "./engine/pipeline";
+import { continueJob, startJob } from "./jobs";
 import { logger } from "./lib/logger";
-import { purgeExpiredCache } from "./lib/http";
 import { loadSettings } from "./settings";
 
 /**
@@ -31,9 +31,8 @@ async function tick() {
       .where(and(eq(schema.analysisRuns.slateDate, today), gte(schema.analysisRuns.asOf, due.toISOString())))
       .limit(1);
     if (!done.length && now >= due) {
-      await settleDue(now);
-      await runAnalysis({ trigger: "schedule" });
-      await purgeExpiredCache();
+      const job = await startJob(today, "schedule");
+      await continueJob(job.id);
     }
     await recheckUpcoming(now);
     await settleDue(now);

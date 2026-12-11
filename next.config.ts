@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   // EDGE is a request-time analytics app: every view reads the latest analysis
   // run from the database, so pages render dynamically (no Cache Components).
   serverExternalPackages: ["@electric-sql/pglite", "pg"],
+  // SQL migrations are read from disk when the database connects.
+  outputFileTracingIncludes: { "/**": ["./drizzle/**/*"] },
   poweredByHeader: false,
   turbopack: {
     rules: {

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Play } from "lucide-react";
-import { CircleDot } from "lucide-react";
+import { CircleDot, LockKeyhole, Play } from "lucide-react";
+import { after } from "next/server";
+import { maybeUpkeep } from "@/server/jobs";
+import { canAct } from "@/server/lib/guard";
 import { engineStatus } from "@/server/queries";
 import { ANALYSIS_DAYS_AHEAD, dayWord, formatDateLong, formatTime } from "@/lib/time";
 import { AnalyzeButton } from "./analyze-button";
@@ -9,7 +11,8 @@ import { Logo } from "./logo";
 import { cx } from "../ui";
 
 export async function TopBar() {
-  const s = await engineStatus();
+  const [s, admin] = await Promise.all([engineStatus(), canAct()]);
+  after(maybeUpkeep);
   const last = s.last;
   const statusTone = s.running ? "text-pending" : !last ? "text-ink-3" : last.status === "error" ? "text-loss" : last.status === "warn" ? "text-pending" : "text-win";
   const statusText = s.running
@@ -47,16 +50,26 @@ export async function TopBar() {
           >
             {s.mode}
           </Link>
-          {/* The button reads ?date=, which needs a Suspense boundary during prerender. */}
-          <Suspense
-            fallback={
-              <span className="inline-flex h-10 items-center gap-2 rounded-full bg-lime px-4 text-sm font-medium text-lime-ink">
-                <Play className="size-3.5 fill-current" aria-hidden /> Analizuj
-              </span>
-            }
-          >
-            <AnalyzeButton busy={s.running} today={s.today} daysAhead={ANALYSIS_DAYS_AHEAD} />
-          </Suspense>
+          {!admin ? (
+            <Link
+              href="/login"
+              className="press inline-flex h-10 items-center gap-2 rounded-full border border-lime/40 px-4 text-sm font-medium text-lime hover:bg-lime/10"
+              title="Analizy uruchamia administrator — zaloguj się hasłem"
+            >
+              <LockKeyhole className="size-3.5" aria-hidden /> Zaloguj
+            </Link>
+          ) : (
+            // The button reads ?date=, which needs a Suspense boundary during prerender.
+            <Suspense
+              fallback={
+                <span className="inline-flex h-10 items-center gap-2 rounded-full bg-lime px-4 text-sm font-medium text-lime-ink">
+                  <Play className="size-3.5 fill-current" aria-hidden /> Analizuj
+                </span>
+              }
+            >
+              <AnalyzeButton busy={s.running} today={s.today} daysAhead={ANALYSIS_DAYS_AHEAD} />
+            </Suspense>
+          )}
         </div>
       </div>
     </header>

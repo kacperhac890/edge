@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sameOrigin } from "@/server/lib/guard";
+import { ACTION_DENIED, canActRequest, sameOrigin } from "@/server/lib/guard";
 import { loadSettings, saveSettings } from "@/server/settings";
 
 export async function GET() {
@@ -8,6 +8,7 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Niedozwolone źródło żądania" }, { status: 403 });
+  if (!canActRequest(req)) return NextResponse.json({ error: ACTION_DENIED }, { status: 401 });
   const body = await req.json().catch(() => null);
   const r = await saveSettings(body);
   if (!r.ok) return NextResponse.json({ errors: r.errors }, { status: 422 });

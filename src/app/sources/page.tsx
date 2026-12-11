@@ -1,3 +1,4 @@
+import { canAct } from "@/server/lib/guard";
 import type { Metadata } from "next";
 import { ArrowUpRight, CircleCheck, CircleDashed } from "lucide-react";
 import { HealthButton } from "@/components/sources/health-button";
@@ -12,7 +13,7 @@ export const metadata: Metadata = { title: "Źródła danych" };
 const KIND: Record<string, string> = { calendar: "terminarz", odds: "kursy", stats: "statystyki", lineups: "składy/kontuzje", results: "wyniki" };
 
 export default async function SourcesPage() {
-  const [s, monitor] = await Promise.all([sources(), sourcesMonitor()]);
+  const [s, monitor, admin] = await Promise.all([sources(), sourcesMonitor(), canAct()]);
   const names = Object.fromEntries(s.integrated.map((i) => [i.id, i.name]));
   const covered = new Set(s.integrated.filter((i) => i.configured).flatMap((i) => i.bookmakers ?? []));
   const anyOddsBooks = new Set(s.integrated.flatMap((i) => i.bookmakers ?? []));
@@ -102,7 +103,7 @@ export default async function SourcesPage() {
                 ) : null}
               </dl>
               <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
-                {src.id !== "anthropic" ? <HealthButton id={src.id} disabled={!src.configured} /> : <span className="text-[0.78rem] text-ink-3">{src.configured ? "Używany przy publikacji kuponów" : "Bez klucza: szablon deterministyczny"}</span>}
+                {src.id !== "anthropic" ? <HealthButton id={src.id} disabled={!src.configured} locked={!admin} /> : <span className="text-[0.78rem] text-ink-3">{src.configured ? "Używany przy publikacji kuponów" : "Bez klucza: szablon deterministyczny"}</span>}
                 {src.docsUrl ? (
                   <a href={src.docsUrl} target="_blank" rel="noreferrer noopener" className="press inline-flex items-center gap-1 text-[0.8rem] text-ink-2 hover:text-ink">
                     Dokumentacja <ArrowUpRight className="size-3.5" />

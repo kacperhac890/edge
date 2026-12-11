@@ -1,0 +1,295 @@
+@import "tailwindcss";
+
+/*
+ * EDGE design tokens.
+ * Scene: an analyst checking the day's slate in the evening or early morning,
+ * often on a phone, in low light — dark forest green keeps the screen calm;
+ * one lime accent marks only what the engine actually recommends.
+ */
+:root {
+  color-scheme: dark;
+
+  --bg: oklch(0.165 0.022 158);
+  --bg-deep: oklch(0.135 0.02 160);
+  --surface: oklch(0.205 0.026 157);
+  --surface-2: oklch(0.238 0.028 156);
+  --surface-3: oklch(0.275 0.03 155);
+  --line: oklch(0.34 0.03 155 / 0.55);
+  --line-strong: oklch(0.42 0.035 152 / 0.7);
+
+  --ink: oklch(0.965 0.012 130);
+  --ink-2: oklch(0.83 0.02 145);
+  --ink-3: oklch(0.69 0.022 150);
+
+  --lime: oklch(0.915 0.19 123);
+  --lime-dim: oklch(0.915 0.19 123 / 0.14);
+  --lime-ink: oklch(0.21 0.05 140);
+
+  --win: oklch(0.82 0.15 150);
+  --loss: oklch(0.72 0.15 28);
+  --void: oklch(0.72 0.02 150);
+  --pending: oklch(0.85 0.12 85);
+  --moderate: oklch(0.84 0.11 90);
+  --info: oklch(0.8 0.08 220);
+
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 30px;
+
+  --shadow-card: 0 1px 0 0 oklch(1 0 0 / 0.04) inset, 0 24px 48px -28px oklch(0.05 0.02 160 / 0.7);
+  --shadow-pop: 0 1px 0 0 oklch(1 0 0 / 0.06) inset, 0 30px 60px -20px oklch(0.04 0.02 160 / 0.85);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* z-index scale */
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-popover: 40;
+  --z-sheet: 50;
+  --z-toast: 60;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-deep: var(--bg-deep);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-lime: var(--lime);
+  --color-lime-dim: var(--lime-dim);
+  --color-lime-ink: var(--lime-ink);
+  --color-win: var(--win);
+  --color-loss: var(--loss);
+  --color-void: var(--void);
+  --color-pending: var(--pending);
+  --color-moderate: var(--moderate);
+  --color-info: var(--info);
+  --font-sans: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+  --radius-card: var(--radius);
+  --radius-card-lg: var(--radius-lg);
+  --radius-card-xl: var(--radius-xl);
+  --ease-out-strong: var(--ease-out);
+}
+
+html {
+  background: var(--bg-deep);
+}
+
+body {
+  background:
+    radial-gradient(1200px 600px at 12% -10%, oklch(0.26 0.045 150 / 0.55), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, oklch(0.22 0.04 165 / 0.4), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Focus ring — visible on keyboard only */
+:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* Surfaces */
+.card {
+  background: linear-gradient(180deg, oklch(0.225 0.028 156), oklch(0.2 0.025 157));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.panel {
+  background: oklch(0.19 0.024 157 / 0.7);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.glass {
+  background: oklch(0.2 0.025 157 / 0.72);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+
+/* Form fields */
+.field {
+  width: 100%;
+  height: 2.5rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background-color: oklch(0.17 0.022 158 / 0.8);
+  color: var(--ink);
+  padding: 0 0.8rem;
+  font-size: 0.85rem;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.field::placeholder {
+  color: var(--ink-3);
+}
+.field:hover {
+  border-color: var(--line-strong);
+}
+.field:focus-visible {
+  outline: none;
+  border-color: var(--lime);
+  border-radius: 12px;
+}
+select.field option {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Press feedback for anything tappable */
+.press {
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lift {
+    transition:
+      transform 220ms var(--ease-out),
+      border-color 220ms ease,
+      background-color 220ms ease;
+  }
+  .lift:hover {
+    transform: translateY(-2px);
+    border-color: var(--line-strong);
+  }
+  .row-hover:hover {
+    background: oklch(0.25 0.03 155 / 0.55);
+  }
+}
+
+/* Skeleton shimmer */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 12px;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.05), transparent);
+  animation: shimmer 1.4s var(--ease-in-out) infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Gentle entrance for page sections (content is visible by default) */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rise {
+  animation: rise 420ms var(--ease-out) both;
+}
+.rise-1 { animation-delay: 40ms; }
+.rise-2 { animation-delay: 80ms; }
+.rise-3 { animation-delay: 120ms; }
+.rise-4 { animation-delay: 160ms; }
+
+/* Slate field (dashboard signature) */
+.field-stage {
+  perspective: 1100px;
+  perspective-origin: 50% 0%;
+}
+.field-plane {
+  transform: rotateX(48deg) translateY(-6%);
+  transform-origin: 50% 0%;
+  transform-style: preserve-3d;
+}
+
+.field-dot {
+  transform: translateZ(12px) rotateX(-48deg);
+  animation: dot-in 520ms var(--ease-out) both;
+}
+@keyframes dot-in {
+  from {
+    opacity: 0;
+    transform: translateZ(12px) rotateX(-48deg) scale(0.6);
+  }
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Dropdown menus: grow from the trigger corner. */
+.menu-pop {
+  transform-origin: top right;
+  animation: menu-pop 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+  .skeleton::after {
+    animation: none;
+  }
+}

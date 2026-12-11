@@ -1,0 +1,64 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { Play } from "lucide-react";
+import { CircleDot } from "lucide-react";
+import { engineStatus } from "@/server/queries";
+import { ANALYSIS_DAYS_AHEAD, dayWord, formatDateLong, formatTime } from "@/lib/time";
+import { AnalyzeButton } from "./analyze-button";
+import { Logo } from "./logo";
+import { cx } from "../ui";
+
+export async function TopBar() {
+  const s = await engineStatus();
+  const last = s.last;
+  const statusTone = s.running ? "text-pending" : !last ? "text-ink-3" : last.status === "error" ? "text-loss" : last.status === "warn" ? "text-pending" : "text-win";
+  const statusText = s.running
+    ? "Analiza w toku"
+    : !last
+      ? "Brak analiz"
+      : last.slateDate >= s.today
+        ? `Analiza ${last.slateDate === s.today ? "" : `na ${dayWord(last.slateDate, s.today)} `}${formatTime(last.asOf)}${last.status === "error" ? " · błąd" : last.status === "warn" ? " · z ostrzeżeniami" : ""}`
+        : `Ostatnia analiza ${last.slateDate}`;
+  return (
+    <header className="sticky top-0 z-[var(--z-sticky)] -mx-4 mb-2 px-4 pt-3 pb-3 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+      <div className="glass flex items-center justify-between gap-3 rounded-[20px] border border-line px-3 py-2 sm:px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/" className="lg:hidden" aria-label="EDGE — dashboard">
+            <Logo />
+          </Link>
+          <p className="hidden truncate text-sm text-ink-2 first-letter:uppercase sm:block lg:text-[0.95rem]">{formatDateLong(s.today)}</p>
+        </div>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Link
+            href="/analysis"
+            className="press hidden items-center gap-2 rounded-full border border-line px-3 py-1.5 text-xs text-ink-2 hover:border-line-strong md:inline-flex"
+            title="Status silnika analizy"
+          >
+            <CircleDot className={cx("size-3.5", statusTone, s.running && "animate-pulse")} aria-hidden />
+            {statusText}
+          </Link>
+          <Link
+            href="/sources"
+            className={cx(
+              "press rounded-full px-2.5 py-1 text-[0.7rem] font-semibold tracking-[0.12em] ring-1 ring-inset",
+              s.mode === "DEMO" ? "bg-pending/10 text-pending ring-pending/30" : "bg-win/10 text-win ring-win/30",
+            )}
+            title={s.mode === "DEMO" ? "Dane syntetyczne — brak kluczy API. Kliknij, aby zobaczyć źródła." : "Prawdziwe źródła danych"}
+          >
+            {s.mode}
+          </Link>
+          {/* The button reads ?date=, which needs a Suspense boundary during prerender. */}
+          <Suspense
+            fallback={
+              <span className="inline-flex h-10 items-center gap-2 rounded-full bg-lime px-4 text-sm font-medium text-lime-ink">
+                <Play className="size-3.5 fill-current" aria-hidden /> Analizuj
+              </span>
+            }
+          >
+            <AnalyzeButton busy={s.running} today={s.today} daysAhead={ANALYSIS_DAYS_AHEAD} />
+          </Suspense>
+        </div>
+      </div>
+    </header>
+  );
+}

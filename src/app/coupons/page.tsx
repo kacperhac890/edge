@@ -1,0 +1,71 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CalendarX2 } from "lucide-react";
+import { CouponCard } from "@/components/coupon/coupon-card";
+import { DateNav, parseDate } from "@/components/date-nav";
+import { Callout, DemoNotice, EmptyState, PageHeader, ResultBadge, SectionTitle } from "@/components/ui";
+import { addDays, ANALYSIS_DAYS_AHEAD, formatDateShort } from "@/lib/time";
+import { odds, plural } from "@/lib/format";
+import { appMode } from "@/server/env";
+import { couponsFor, latestRun } from "@/server/queries";
+
+export const metadata: Metadata = { title: "Kupony AKO" };
+
+export default async function CouponsPage({ searchParams }: PageProps<"/coupons">) {
+  const date = parseDate((await searchParams).date);
+  const [coupons, run, recent] = await Promise.all([couponsFor({ date }), latestRun(date), couponsFor({ from: addDays(date, -13), to: addDays(date, -1) })]);
+  const notes = run?.steps.find((s) => s.key === "coupons")?.detail;
+  const byDay = [...new Set(recent.map((c) => c.slateDate))];
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        title="Kupony AKO"
+        sub={`${coupons.length} ${plural(coupons.length, "kupon", "kupony", "kuponów")} · kurs zdarzenia 1,20–1,30 · kurs kuponu 3,00–4,00 · każde wydarzenie najwyżej raz dziennie`}
+        actions={<DateNav date={date} base="/coupons" maxFuture={ANALYSIS_DAYS_AHEAD} />}
+      />
+      {appMode() === "DEMO" ? <DemoNotice compact /> : null}
+      {coupons.length ? (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 2xl:grid-cols-3">
+          {coupons.map((c) => (
+            <CouponCard key={c.id} c={c} />
+          ))}
+        </div>
+      ) : (
+        <EmptyState icon={<CalendarX2 className="size-6" />} title="Brak rekomendacji na ten dzień">
+          {run ? notes ?? "Niewystarczające dane do rekomendacji." : "Dla tego dnia nie uruchomiono analizy."} EDGE nie dobiera słabszych zdarzeń, żeby osiągnąć kurs.
+        </EmptyState>
+      )}
+
+      {coupons.length ? (
+        <Callout tone="info" title="Jak czytać kupon">
+          Szacowana szansa kuponu to iloczyn ocen poszczególnych zdarzeń — estymacja modelu, nie gwarancja. Kupony są zapisywane w chwili publikacji i nigdy nie są zmieniane; zmiany kursu lub składów przed startem pojawiają się jako alerty.
+        </Callout>
+      ) : null}
+
+      <section>
+        <SectionTitle aside={<Link href="/history" className="press hover:text-ink">Pełna historia</Link>}>Poprzednie dni</SectionTitle>
+        {byDay.length ? (
+          <div className="card divide-y divide-line/60">
+            {byDay.map((d) => (
+              <Link key={d} href={`/coupons?date=${d}`} className="row-hover flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <span className="num text-sm text-ink-2">{formatDateShort(d)}</span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {recent
+                    .filter((c) => c.slateDate === d)
+                    .map((c) => (
+                      <span key={c.id} className="flex items-center gap-2">
+                        <span className="num text-[0.8rem] text-ink-3">#{c.number} · {odds(c.totalOdds)}</span>
+                        <ResultBadge r={c.status} short />
+                      </span>
+                    ))}
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-ink-3">Brak kuponów w ostatnich dwóch tygodniach.</p>
+        )}
+      </section>
+    </div>
+  );
+}

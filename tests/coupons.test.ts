@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { SPORTS, type Bookmaker, type Sport } from "@/lib/domain";
+import { DEFAULT_SETTINGS, SettingsSchema } from "@/lib/settings-schema";
+import { buildCoupons, minLegsFor, validateCoupon, type LegCandidate } from "@/server/engine/coupons";
+
+const asOf = new Date("2026-12-11T07:00:00Z");
+const day = (iso: string) => iso.slice(0, 10);
+
+function leg(i: number, o: Partial<LegCandidate> & { price?: number; book?: Bookmaker } = {}): LegCandidate {
+  const sport: Sport = o.sport ?? SPORTS[i % SPORTS.length];
+  const price = o.price ?? 1.2 + ((i * 7) % 11) / 100;
+  return {
+    analysisId: i,
+    eventId: o.eventId ?? `ev-${i}`,
+    sport,
+    competitionId: o.competitionId ?? `comp-${i % 9}`,
+    homeId: `t-${i}-h`,
+    awayId: `t-${i}-a`,
+    label: `Event ${i}`,
+    startTime: o.startTime ?? new Date(asOf.getTime() + (2 + (i % 10)) * 3600_000).toISOString(),
+    market: "match_winner",
+    selection: "home",
+    line: null,
+    blendedProb: 1 / price - 0.01 + (i % 5) / 400,
+    modelProb: 1 / price,
+    ev: 0.01,
+    confidence: o.confidence ?? "HIGH",
+    offers: [{ bookmaker: o.book ?? "sts", price, lastUpdate: asOf.toISOString(), ageMin: 3 }],
+    ...o,
+  };
+}
+
+describe("buildCoupons", () => {
+  const pool = Array.from({ length: 30 }, (_, i) => leg(i));
+  const { coupons } = buildCoupons(pool, new Set(), DEFAULT_SETTINGS, 5, asOf);
+
+  it("builds coupons whose total odds lie in 3.00–4.00 from 1.20–1.30 legs", () => {
+    expect(coupons.length).toBeGreaterThan(0);
+    for (const c of coupons) {
+      expect(c.totalOdds).toBeGreaterThanOrEqual(3);
+      expect(c.totalOdds).toBeLessThanOrEqual(4);
+      expect(c.totalOdds).toBeCloseTo(c.legs.reduce((a, l) => a * l.price, 1), 2);
+      for (const l of c.legs) {
+        expect(l.price).toBeGreaterThanOrEqual(1.2);
+        expect(l.price).toBeLessThanOrEqual(1.3);
+        expect(l.bookmaker).toBe(c.bookmaker);
+      }
+    }
+  });
+
+  it("never repeats an event on the same day", () => {
+    const ids = coupons.flatMap((c) => c.legs.map((l) => l.eventId));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("respects per-competition and per-sport caps", () => {
+    for (const c of coupons) {
+      const comps = new Map<string, number>();
+      const sports = new Map<string, number>();
+      for (const l of c.legs) {
+        comps.set(l.competitionId, (comps.get(l.competitionId) ?? 0) + 1);
+        sports.set(l.sport, (sports.get(l.sport) ?? 0) + 1);
+      }
+      expect(Math.max(...comps.values())).toBeLessThanOrEqual(DEFAULT_SETTINGS.maxPerCompetition);
+      expect(Math.max(...sports.values())).toBeLessThanOrEqual(DEFAULT_SETTINGS.maxPerSport);
+    }
+  });
+
+  it("passes every pre-publication check", () => {
+    for (const c of coupons) {
+      const checks = validateCoupon(c, coupons, new Set(), DEFAULT_SETTINGS, "2026-12-11", day, asOf);
+      expect(checks.filter((x) => !x.ok)).toEqual([]);
+    }
+  });
+
+  it("skips events already locked by earlier coupons of the day", () => {
+    const locked = new Set(pool.slice(0, 20).map((p) => p.eventId));
+    const r = buildCoupons(pool, locked, DEFAULT_SETTINGS, 5, asOf);
+    for (const c of r.coupons) for (const l of c.legs) expect(locked.has(l.eventId)).toBe(false);
+  });
+
+  it("ignores non-HIGH picks and refuses to force a coupon", () => {
+    const weak = Array.from({ length: 20 }, (_, i) => leg(i, { confidence: "MODERATE" }));
+    const r = buildCoupons(weak, new Set(), DEFAULT_SETTINGS, 5, asOf);
+    expect(r.coupons).toEqual([]);
+    expect(r.notes[0]).toMatch(/wymaga co najmniej 5/);
+  });
+
+  it("four legs at the 1.30 cap cannot reach 3.00", () => {
+    expect(minLegsFor(DEFAULT_SETTINGS)).toBe(5);
+    const four = Array.from({ length: 4 }, (_, i) => leg(i, { price: 1.3 }));
+    expect(buildCoupons(four, new Set(), DEFAULT_SETTINGS, 5, asOf).coupons).toEqual([]);
+  });
+
+  it("does not mix bookmakers inside one coupon", () => {
+    const mixed = Array.from({ length: 10 }, (_, i) => leg(i, { book: i % 2 ? "sts" : "superbet" }));
+    const r = buildCoupons(mixed, new Set(), DEFAULT_SETTINGS, 5, asOf);
+    for (const c of r.coupons) expect(new Set(c.legs.map((l) => l.bookmaker)).size).toBe(1);
+  });
+});
+
+describe("validateCoupon", () => {
+  it("flags duplicates, stale odds, correlated legs and wrong dates", () => {
+    const legs = Array.from({ length: 5 }, (_, i) => ({ ...leg(i, { price: 1.26 }), price: 1.26, bookmaker: "sts" as Bookmaker }));
+    legs[1] = { ...legs[1], homeId: legs[0].homeId };
+    legs[2] = { ...legs[2], offers: [{ bookmaker: "sts", price: 1.26, lastUpdate: asOf.toISOString(), ageMin: 120 }] };
+    legs[3] = { ...legs[3], startTime: "2026-12-12T20:00:00Z" };
+    const c = { bookmaker: "sts" as Bookmaker, legs, totalOdds: 3.18, combinedProb: 0.3 };
+    const failed = validateCoupon(c, [], new Set([legs[4].eventId]), DEFAULT_SETTINGS, "2026-12-11", day, asOf)
+      .filter((x) => !x.ok)
+      .map((x) => x.key);
+    expect(failed).toEqual(expect.arrayContaining(["duplicates", "availability", "correlation", "times"]));
+  });
+});
+
+describe("settings schema", () => {
+  it("rejects impossible odds windows", () => {
+    expect(SettingsSchema.safeParse({ ...DEFAULT_SETTINGS, maxLegs: 4 }).success).toBe(false);
+    expect(SettingsSchema.safeParse({ ...DEFAULT_SETTINGS, legOddsMin: 1.4 }).success).toBe(false);
+    expect(SettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
+  });
+});
+
+describe("buildCoupons with one dominant sport", () => {
+  it("still combines the few legs of other sports into several coupons", () => {
+    // 30 football legs that are all more probable than the 6 basketball legs:
+    // a probability-only window would hold football only and the per-sport cap
+    // (3) would allow no coupon at all.
+    const football = Array.from({ length: 30 }, (_, i) => leg(i, { sport: "football", price: 1.21 + (i % 9) / 100, competitionId: `fb-${i % 15}`, blendedProb: 0.86 }));
+    const basket = Array.from({ length: 6 }, (_, i) => leg(100 + i, { sport: "basketball", price: 1.25, competitionId: `bb-${i}`, blendedProb: 0.78 }));
+    const { coupons } = buildCoupons([...football, ...basket], new Set(), DEFAULT_SETTINGS, 5, asOf);
+    expect(coupons.length).toBeGreaterThanOrEqual(2);
+    for (const c of coupons) {
+      const bySport = new Map<string, number>();
+      for (const l of c.legs) bySport.set(l.sport, (bySport.get(l.sport) ?? 0) + 1);
+      expect(Math.max(...bySport.values())).toBeLessThanOrEqual(DEFAULT_SETTINGS.maxPerSport);
+    }
+  });
+});

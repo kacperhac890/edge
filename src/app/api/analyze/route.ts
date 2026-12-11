@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { analysisDays, warsawDate } from "@/lib/time";
 import { RunBusyError } from "@/server/engine/pipeline";
-import { currentJob, driveJob, jobActive, startJob } from "@/server/jobs";
+import { currentJob, driveJob, jobActive, jobClaimable, resumeStalled, startJob } from "@/server/jobs";
 import { ACTION_DENIED, canActRequest, sameOrigin } from "@/server/lib/guard";
 import { runningRun } from "@/server/queries";
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   }
   if (globalThis.__edgeRunLock || (await runningRun())) return NextResponse.json({ error: new RunBusyError().message }, { status: 409 });
   try {
-    const job = await startJob(date, "manual");
+    const job = await startJob(date, "manual", publicHost(req));
     after(() => driveJob(job.id));
     return NextResponse.json({ job }, { status: 202 });
   } catch (e) {
@@ -34,9 +34,16 @@ export async function POST(req: Request) {
   }
 }
 
+/** The host the visitor reached us on: public, unlike Vercel's protected deployment URLs. */
+function publicHost(req: Request): string | null {
+  return req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+}
+
 export async function GET() {
   const job = await currentJob();
-  const active = jobActive(job);
+  // Progress polls double as the job's safety net: a pass that died is picked up again.
+  if (jobClaimable(job)) after(resumeStalled);
+  const active = jobActive(job) || jobClaimable(job);
   const running = active || Boolean(await runningRun());
   const progress = active && job ? { slateDate: job.date, step: job.step ?? "Analiza", startedAt: job.startedAt } : null;
   return NextResponse.json({ job, running, progress }, { headers: { "cache-control": "no-store" } });

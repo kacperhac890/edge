@@ -1,5 +1,5 @@
 import "server-only";
-import { currentJob, jobActive } from "./jobs";
+import { currentJob, jobActive, jobClaimable } from "./jobs";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import type { Bookmaker, Confidence, Market, Result, Selection, Sport } from "@/lib/domain";
 import { breakdown, calibration, cumulative, sampleVerdict, summarize, wilson, type CouponOutcome, type PickOutcome } from "@/lib/performance";
@@ -67,7 +67,7 @@ export async function engineStatus() {
     mode: appMode(),
     today: warsawDate(),
     last,
-    running: Boolean(running) || jobActive(job),
+    running: Boolean(running) || jobActive(job) || jobClaimable(job),
     analysisTime: settings.analysisTime,
     scheduler: env.scheduler,
     claude: Boolean(env.anthropicKey),

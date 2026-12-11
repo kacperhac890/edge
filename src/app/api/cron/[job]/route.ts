@@ -20,7 +20,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ job: string }> 
   try {
     switch (job) {
       case "daily": {
-        const j = await startJob(warsawDate(), "schedule");
+        const j = await startJob(warsawDate(), "schedule", req.headers.get("x-forwarded-host") ?? req.headers.get("host"));
         after(() => driveJob(j.id));
         return NextResponse.json({ job: j.id, date: j.date }, { status: 202 });
       }

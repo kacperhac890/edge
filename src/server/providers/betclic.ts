@@ -41,8 +41,9 @@ const MAX_PAGES = 40;
 const CONCURRENCY = 3;
 const MIN_GAP_MS = 100;
 /** Listing and match details are cached in the database, so the passes of one analysis share them. */
-const LIST_TTL_SEC = 10 * 60;
-const DETAIL_TTL_SEC = 15 * 60;
+const LIST_TTL_SEC = 20 * 60;
+// Under the 30-minute odds-age limit, so cached prices still count as fresh in the final run.
+const DETAIL_TTL_SEC = 25 * 60;
 const TIMEOUT_MS = 12_000;
 
 const HEADERS: Record<string, string> = {
@@ -260,7 +261,7 @@ function buildOdds(sport: Sport, frame: Uint8Array, listed: BcMatch | null, read
 
 const detailCall = (id: string) => call("MatchService/GetMatchWithNotification", concat([encodeVarintField(1, BigInt(id)), encodeStringField(2, "pl")]));
 
-/** A match's full offer, read from the cache when it is at most 15 minutes old; `readAt` is when Betclic served it. */
+/** A match's full offer, read from the cache when it is at most 25 minutes old; `readAt` is when Betclic served it. */
 async function detail(id: string): Promise<{ frame: Uint8Array; readAt: Date }> {
   const key = `${SOURCE}:detail:${id}`;
   const hit = await kvGet<{ b64: string; at: string }>(key);

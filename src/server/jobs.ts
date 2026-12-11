@@ -219,22 +219,28 @@ export async function continueJob(id: number): Promise<void> {
   // behind Vercel's login (deployment protection). If the hand-over is lost
   // anyway, the next progress poll or page view resumes the job (see jobClaimable).
   const job = await currentJob();
-  const host = job?.origin ?? process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  if (!host || !env.cronSecret) {
-    logger.warn("analysis job hand-over skipped: no public host or CRON_SECRET", { id });
+  if (!env.cronSecret) {
+    logger.warn("analysis job hand-over skipped: no CRON_SECRET", { id });
     return;
   }
-  const res = await fetch(`https://${host}/api/analyze/advance`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.cronSecret}`, "content-type": "application/json" },
-    body: JSON.stringify({ id }),
-    cache: "no-store",
-    redirect: "manual",
-  }).catch((e: unknown) => {
-    logger.warn("analysis job hand-over failed", { id, error: String(e) });
-    return null;
-  });
-  if (res && res.status !== 202) logger.warn("analysis job hand-over refused", { id, host, status: res.status });
+  const hosts = [...new Set([job?.origin, process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_URL].filter((h): h is string => Boolean(h)))];
+  const headers: Record<string, string> = { authorization: `Bearer ${env.cronSecret}`, "content-type": "application/json" };
+  // Set by Vercel when "Protection Bypass for Automation" is on: lets the hand-over through deployment protection.
+  if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) headers["x-vercel-protection-bypass"] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  for (const host of hosts) {
+    const res = await fetch(`https://${host}/api/analyze/advance`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id }),
+      cache: "no-store",
+      redirect: "manual",
+    }).catch((e: unknown) => {
+      logger.warn("analysis job hand-over failed", { id, host, error: String(e) });
+      return null;
+    });
+    if (res?.status === 202) return;
+    if (res) logger.warn("analysis job hand-over refused", { id, host, status: res.status });
+  }
 }
 
 /** Resumes a job whose pass died or whose hand-over got lost. Cheap when there is nothing to do. */

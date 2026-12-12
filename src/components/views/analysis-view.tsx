@@ -11,7 +11,7 @@ import { eventHref, eventLinked, HOW_TO_ANALYSE } from "@/lib/links";
 /** A link when the event has a page; plain text otherwise (static snapshot). */
 function EventLink({ linked, href, className, children }: { linked: boolean; href: string; className: string; children: React.ReactNode }) {
   return linked ? (
-    <Link href={href} className={className}>
+    <Link prefetch={false} href={href} className={className}>
       {children}
     </Link>
   ) : (

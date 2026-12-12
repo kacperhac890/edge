@@ -138,7 +138,7 @@ function LegDetail({ l }: { l: LegView }) {
     <div className="space-y-4 bg-bg-deep/35 px-5 pb-6 pt-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium text-ink">Dlaczego ten typ?</h3>
-        <Link href={eventHref(l.eventId)} className="press inline-flex items-center gap-1 text-[0.8rem] text-ink-2 hover:text-ink">
+        <Link prefetch={false} href={eventHref(l.eventId)} className="press inline-flex items-center gap-1 text-[0.8rem] text-ink-2 hover:text-ink">
           Pełna analiza wydarzenia <ArrowUpRight className="size-3.5" aria-hidden />
         </Link>
       </div>

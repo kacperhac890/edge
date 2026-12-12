@@ -88,6 +88,8 @@ jobs:
         run: npm run build:static
         env:
           EDGE_BASE_PATH: /${{ github.event.repository.name }}
+          # The analyse button links to this repository's workflow and follows its runs.
+          NEXT_PUBLIC_EDGE_REPO: ${{ github.repository }}
 
       - name: Sprawdź linki
         run: node scripts/check-static-links.mjs "/${{ github.event.repository.name }}"

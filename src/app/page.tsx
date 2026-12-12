@@ -2,14 +2,13 @@ import Link from "next/link";
 import { ArrowUpRight, CalendarX2, ChevronRight } from "lucide-react";
 import { CouponCard } from "@/components/coupon/coupon-card";
 import { PipelineSteps } from "@/components/dashboard/pipeline-steps";
-import { SlateField, type FieldEvent } from "@/components/dashboard/slate-field";
 import { Sparkline } from "@/components/charts/sparkline";
 import { SportIcon } from "@/components/sport-icon";
 import { ConfidenceBadge, DemoNotice, EmptyState, SectionTitle } from "@/components/ui";
-import { describePick, SPORTS, type Sport } from "@/lib/domain";
+import { describePick, SPORT_LABEL, SPORTS, type Sport } from "@/lib/domain";
 import { odds, pct, plural, signedPct, units } from "@/lib/format";
 import { formatTime, warsawDate, warsawHour } from "@/lib/time";
-import { eventHref, eventLinked, HOW_TO_ANALYSE, STATIC_REFRESH, STATIC_SITE } from "@/lib/links";
+import { eventHref, HOW_TO_ANALYSE, STATIC_REFRESH, STATIC_SITE } from "@/lib/links";
 import { couponsFor, engineStatus, recentForm, slate } from "@/server/queries";
 
 function greeting(hour: number) {
@@ -24,23 +23,21 @@ export default async function Dashboard() {
   const [{ run, rows }, coupons, form, status] = await Promise.all([slate(today), couponsFor({ date: today }), recentForm(30), engineStatus()]);
   const nowH = warsawHour(new Date());
 
-  const sports = SPORTS.filter((s) => rows.some((r) => r.sport === s)) as Sport[];
-  const hours = rows.map((r) => warsawHour(r.startTime));
-  const from = hours.length ? Math.max(0, Math.floor(Math.min(...hours))) : 8;
-  const to = hours.length ? Math.min(24, Math.ceil(Math.max(...hours)) + 1) : 23;
-  const field: FieldEvent[] = rows.map((r) => ({
-    id: r.id,
-    sport: r.sport,
-    hour: warsawHour(r.startTime),
-    time: formatTime(r.startTime),
-    label: `${r.home} – ${r.away}`,
-    competition: r.competition,
-    conf: r.analysis?.confidence ?? null,
-    onCoupon: r.onCoupon,
-    finished: r.status === "finished" || new Date(r.startTime) < new Date(),
-    pick: r.analysis?.market && r.analysis.confidence !== "REJECTED" ? describePick(r.analysis.market, r.analysis.selection!, r.analysis.line, r.home, r.away, r.sport) : null,
-    linked: eventLinked(r.analysis),
-  }));
+  // The day by sport: how many events, how many had a price in range, how many qualified.
+  const bySport = (SPORTS as readonly Sport[])
+    .map((sport) => {
+      const xs = rows.filter((r) => r.sport === sport);
+      return {
+        sport,
+        events: xs.length,
+        inRange: xs.filter((r) => r.analysis && r.analysis.stage !== "prefilter").length,
+        high: xs.filter((r) => r.analysis?.confidence === "HIGH").length,
+        onCoupons: xs.filter((r) => r.onCoupon != null).length,
+      };
+    })
+    .filter((x) => x.events > 0)
+    .sort((a, b) => b.high - a.high || b.inRange - a.inRange || b.events - a.events);
+  const maxHigh = Math.max(1, ...bySport.map((x) => x.high));
 
   const recs = rows
     .filter((r) => r.analysis && (r.analysis.confidence === "HIGH" || r.analysis.confidence === "MODERATE") && r.onCoupon == null && new Date(r.startTime) > new Date())
@@ -84,12 +81,64 @@ export default async function Dashboard() {
 
       {status.mode === "DEMO" ? <DemoNotice /> : null}
 
+      <section className="rise rise-1" aria-labelledby="today-picks">
+        <SectionTitle id="today-picks" aside={coupons.length ? <Link href="/coupons" className="press hover:text-ink">Archiwum kuponów</Link> : null}>
+          Kupony na dziś
+        </SectionTitle>
+        {coupons.length ? (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 2xl:grid-cols-3">
+            {coupons.map((cp) => (
+              <CouponCard key={cp.id} c={cp} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState icon={<CalendarX2 className="size-6" />} title={run ? "Brak rekomendacji na dziś" : "Analiza jeszcze nie została uruchomiona"}>
+            {run
+              ? run.steps.find((s) => s.key === "coupons")?.detail ?? "Niewystarczające dane do rekomendacji."
+              : HOW_TO_ANALYSE}
+          </EmptyState>
+        )}
+      </section>
+
       {rows.length ? (
-        <section className="rise rise-1 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <section className="rise rise-2 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="card p-4 sm:p-6">
-            <SectionTitle aside={<Link href="/events" className="press inline-flex items-center gap-1 hover:text-ink">Wszystkie wydarzenia <ChevronRight className="size-3.5" /></Link>}>Mapa dnia</SectionTitle>
-            <div className="overflow-x-clip pt-2">
-              <SlateField events={field} sports={sports} nowHour={nowH} from={from} to={to} />
+            <SectionTitle aside={<Link href="/events" className="press inline-flex items-center gap-1 hover:text-ink">Wszystkie wydarzenia <ChevronRight className="size-3.5" /></Link>}>Dyscypliny dziś</SectionTitle>
+            <div className="-mx-4 overflow-x-auto sm:-mx-6">
+              <table className="w-full min-w-[30rem] text-sm">
+                <thead>
+                  <tr className="text-left text-[0.72rem] text-ink-3">
+                    <th className="px-4 pb-2 font-normal sm:px-6">Dyscyplina</th>
+                    <th className="pb-2 pr-4 text-right font-normal">Wydarzenia</th>
+                    <th className="pb-2 pr-4 text-right font-normal" title="Kurs w przedziale 1,20–1,30 i komplet podstawowych danych">Analizowane</th>
+                    <th className="pb-2 pr-4 font-normal" title="Typy z oceną HIGH — jedyne dopuszczane na kupony">HIGH</th>
+                    <th className="pb-2 pr-4 text-right font-normal sm:pr-6">Na kuponach</th>
+                  </tr>
+                </thead>
+                <tbody className="num">
+                  {bySport.map((x) => (
+                    <tr key={x.sport} className="border-t border-line/60">
+                      <td className="px-4 py-2.5 font-sans sm:px-6">
+                        <span className="flex items-center gap-2.5 text-ink">
+                          <SportIcon sport={x.sport} size={15} className="text-ink-3" />
+                          {SPORT_LABEL[x.sport]}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-4 text-right text-ink-2">{x.events}</td>
+                      <td className="py-2.5 pr-4 text-right text-ink-2">{x.inRange}</td>
+                      <td className="py-2.5 pr-4">
+                        <span className="flex items-center gap-2.5">
+                          <span className="w-7 text-right text-ink">{x.high}</span>
+                          <span className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+                            <span className="block h-full rounded-full bg-lime" style={{ width: `${(x.high / maxHigh) * 100}%` }} />
+                          </span>
+                        </span>
+                      </td>
+                      <td className={`py-2.5 pr-4 text-right sm:pr-6 ${x.onCoupons ? "text-lime" : "text-ink-3"}`}>{x.onCoupons || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
           <div className="card flex flex-col p-5 sm:p-6">
@@ -116,24 +165,6 @@ export default async function Dashboard() {
         </section>
       ) : null}
 
-      <section className="rise rise-2" aria-labelledby="today-picks">
-        <SectionTitle id="today-picks" aside={coupons.length ? <Link href="/coupons" className="press hover:text-ink">Archiwum kuponów</Link> : null}>
-          Kupony na dziś
-        </SectionTitle>
-        {coupons.length ? (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 2xl:grid-cols-3">
-            {coupons.map((cp) => (
-              <CouponCard key={cp.id} c={cp} />
-            ))}
-          </div>
-        ) : (
-          <EmptyState icon={<CalendarX2 className="size-6" />} title={run ? "Brak rekomendacji na dziś" : "Analiza jeszcze nie została uruchomiona"}>
-            {run
-              ? run.steps.find((s) => s.key === "coupons")?.detail ?? "Niewystarczające dane do rekomendacji."
-              : HOW_TO_ANALYSE}
-          </EmptyState>
-        )}
-      </section>
 
       <section className="rise rise-3 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="card p-5 sm:p-6">
@@ -142,7 +173,7 @@ export default async function Dashboard() {
             <ul className="-mx-2">
               {recs.map((r) => (
                 <li key={r.id}>
-                  <Link href={eventHref(r.id)} className="row-hover press flex items-center gap-3 rounded-xl px-2 py-2.5">
+                  <Link prefetch={false} href={eventHref(r.id)} className="row-hover press flex items-center gap-3 rounded-xl px-2 py-2.5">
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-ink-2">
                       <SportIcon sport={r.sport} size={15} />
                     </span>

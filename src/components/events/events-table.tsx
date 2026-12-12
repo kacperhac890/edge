@@ -35,13 +35,19 @@ const DATA_LABEL: Record<DataFilter, string> = {
   MATCHING_ERROR: "Błąd łączenia danych",
 };
 
+/** Rows drawn at a time: a busy day has 1000+ events, and drawing them all makes the page heavy. */
+const PAGE = 60;
+
 const init = { q: "", sport: "all", league: "all", time: "all" as TimeWin, oddsMin: "", oddsMax: "", bookmaker: "all", status: "all" as Status, data: "all" as DataFilter, quality: "0" };
 
 export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
   const [f, setF] = useState(init);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "time", dir: 1 });
-  const set = (k: keyof typeof init) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+  const [limit, setLimit] = useState(PAGE);
+  const set = (k: keyof typeof init) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setF((p) => ({ ...p, [k]: e.target.value, ...(k === "sport" ? { league: "all" } : {}) }));
+    setLimit(PAGE);
+  };
 
   const sports = SPORTS.filter((s) => rows.some((r) => r.sport === s));
   const leagues = useMemo(
@@ -79,7 +85,11 @@ export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
   }, [rows, f, sort, now]);
 
   const dirty = JSON.stringify(f) !== JSON.stringify(init);
-  const toggleSort = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key ? ((s.dir * -1) as 1 | -1) : key === "quality" ? -1 : 1 }));
+  const toggleSort = (key: SortKey) => {
+    setSort((s) => ({ key, dir: s.key === key ? ((s.dir * -1) as 1 | -1) : key === "quality" ? -1 : 1 }));
+    setLimit(PAGE);
+  };
+  const shown = filtered.slice(0, limit);
 
   return (
     <div className="space-y-4">
@@ -177,7 +187,7 @@ export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
             <span />
           </div>
           <ul>
-            {filtered.map((r) => {
+            {shown.map((r) => {
               const a = r.analysis;
               const started = new Date(r.startTime).getTime() <= now;
               // A static snapshot carries pages for analysed events only.
@@ -186,6 +196,7 @@ export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
                 <li key={r.id} className="border-b border-line/60 last:border-b-0">
                   <Row
                     href={Row === "div" ? undefined! : eventHref(r.id)}
+                    prefetch={Row === "div" ? undefined : false}
                     className={cx("row-hover grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 md:grid-cols-[64px_minmax(0,2.2fr)_minmax(0,2fr)_90px_90px_28px] md:gap-4 md:px-5", started && "opacity-70")}
                   >
                     <span className="num text-[0.85rem] text-ink-2">
@@ -229,6 +240,21 @@ export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
               );
             })}
           </ul>
+          {filtered.length > shown.length ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[0.8rem] text-ink-3">
+              <span>
+                Pokazano <span className="num text-ink-2">{shown.length}</span> z <span className="num text-ink-2">{filtered.length}</span>
+              </span>
+              <span className="flex gap-2">
+                <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="press rounded-full border border-line px-4 py-1.5 text-ink-2 hover:border-line-strong hover:text-ink">
+                  Pokaż kolejne {Math.min(PAGE, filtered.length - shown.length)}
+                </button>
+                <button type="button" onClick={() => setLimit(filtered.length)} className="press rounded-full px-3 py-1.5 text-ink-3 hover:text-ink">
+                  Wszystkie
+                </button>
+              </span>
+            </div>
+          ) : null}
         </div>
       ) : (
         <EmptyState title="Żadne wydarzenie nie spełnia filtrów" action={<button type="button" onClick={() => setF(init)} className="press rounded-full border border-line px-4 py-2 text-sm text-ink-2 hover:border-line-strong">Wyczyść filtry</button>}>

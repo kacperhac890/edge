@@ -55,7 +55,7 @@ export async function HistoryView({ view }: { view: "coupons" | "runs" }) {
                         <ul className="bg-bg-deep/30 px-5 pb-3 pt-1">
                           {c.legs.map((l) => (
                             <li key={l.pickId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-1.5 text-[0.8rem]">
-                              <Link href={eventHref(l.eventId)} className="truncate text-ink-2 hover:text-ink">
+                              <Link prefetch={false} href={eventHref(l.eventId)} className="truncate text-ink-2 hover:text-ink">
                                 {l.home} – {l.away}
                               </Link>
                               <span className="num text-ink-3">

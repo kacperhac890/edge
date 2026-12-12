@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { CircleDot, Clock3, LockKeyhole, Play } from "lucide-react";
+import { CircleDot, LockKeyhole, Play } from "lucide-react";
 import { after } from "next/server";
 import { maybeUpkeep } from "@/server/jobs";
 import { canAct } from "@/server/lib/guard";
 import { engineStatus } from "@/server/queries";
 import { ANALYSIS_DAYS_AHEAD, dayWord, formatDateLong, formatDateTime, formatTime } from "@/lib/time";
-import { STATIC_REFRESH, STATIC_SITE } from "@/lib/links";
+import { STATIC_SITE } from "@/lib/links";
+import { StaticAnalyze } from "./static-analyze";
 import { AnalyzeButton } from "./analyze-button";
 import { Logo } from "./logo";
 import { cx } from "../ui";
@@ -52,12 +53,7 @@ export async function TopBar() {
             {s.mode}
           </Link>
           {STATIC_SITE ? (
-            <span
-              className="inline-flex h-10 items-center gap-2 rounded-full border border-line px-4 text-sm text-ink-2"
-              title={`Strona statyczna: analiza i publikacja uruchamiają się automatycznie codziennie ${STATIC_REFRESH} (GitHub Actions)`}
-            >
-              <Clock3 className="size-3.5 text-lime" aria-hidden /> Stan na {formatDateTime(new Date().toISOString())}
-            </span>
+            <StaticAnalyze repo={process.env.NEXT_PUBLIC_EDGE_REPO || null} builtAt={new Date().toISOString()} builtLabel={formatDateTime(new Date().toISOString())} />
           ) : !admin ? (
             <Link
               href="/login"

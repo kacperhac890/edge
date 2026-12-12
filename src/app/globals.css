@@ -234,28 +234,6 @@ select.field option {
 .rise-3 { animation-delay: 120ms; }
 .rise-4 { animation-delay: 160ms; }
 
-/* Slate field (dashboard signature) */
-.field-stage {
-  perspective: 1100px;
-  perspective-origin: 50% 0%;
-}
-.field-plane {
-  transform: rotateX(48deg) translateY(-6%);
-  transform-origin: 50% 0%;
-  transform-style: preserve-3d;
-}
-
-.field-dot {
-  transform: translateZ(12px) rotateX(-48deg);
-  animation: dot-in 520ms var(--ease-out) both;
-}
-@keyframes dot-in {
-  from {
-    opacity: 0;
-    transform: translateZ(12px) rotateX(-48deg) scale(0.6);
-  }
-}
-
 /* Scrollbars */
 * {
   scrollbar-width: thin;

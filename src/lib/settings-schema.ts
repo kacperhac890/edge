@@ -48,7 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   legOddsMax: 1.3,
   couponOddsMin: 3,
   couponOddsMax: 4,
-  maxCoupons: 5,
+  maxCoupons: 4,
   maxLegs: 7,
   minDataQuality: 0.72,
   maxOddsAgeMinutes: 30,

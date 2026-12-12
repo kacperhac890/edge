@@ -1,12 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Clock3, ExternalLink, LoaderCircle, Play, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Clock3, ExternalLink, LoaderCircle, Play, RotateCw } from "lucide-react";
+
+/** One small workflow per day (analyse-0/1/2.yml): it starts pages.yml with that date. */
+const DAYS = [
+  { n: 0, word: "dziś" },
+  { n: 1, word: "jutro" },
+  { n: 2, word: "pojutrze" },
+] as const;
+
+/** "sobota, 13 grudnia" for today + n, in Warsaw; computed in the browser, since the page may be days old. */
+function dayLabel(n: number) {
+  const d = new Date(Date.now() + n * 86_400_000);
+  return new Intl.DateTimeFormat("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" }).format(d);
+}
 
 /**
  * The analyse button of the static site (GitHub Pages). A static page cannot
  * start a run itself without a token in the page, so the button opens the
- * workflow on GitHub (Run workflow, owner only). Runs are public, so the page
+ * workflow for the chosen day on GitHub (Run workflow, owner only). Runs are public, so the page
  * follows them through the public API: it shows a run in progress and offers
  * a reload once the new data is published.
  */
@@ -31,6 +44,22 @@ const clock = (ms: number) => {
 export function StaticAnalyze({ repo, builtAt, builtLabel }: { repo: string | null; builtAt: string; builtLabel: string }) {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [now, setNow] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [labels, setLabels] = useState<string[]>([]);
+  const wrap = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!repo) return;
@@ -71,7 +100,8 @@ export function StaticAnalyze({ repo, builtAt, builtLabel }: { repo: string | nu
     </span>
   );
   if (!repo) return stamp;
-  const workflow = `https://github.com/${repo}/actions/workflows/pages.yml`;
+  const workflow = (n: number) => `https://github.com/${repo}/actions/workflows/analyse-${n}.yml`;
+  const hint = "Otwiera GitHub Actions: kliknij „Run workflow”, potem zielony przycisk (tylko właściciel repozytorium). Nowe dane pojawią się tu po ok. 10–15 min.";
 
   if (state.kind === "running")
     return (
@@ -103,15 +133,52 @@ export function StaticAnalyze({ repo, builtAt, builtLabel }: { repo: string | nu
       ) : (
         stamp
       )}
-      <a
-        href={workflow}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="press inline-flex h-10 items-center gap-2 rounded-full bg-lime px-4 text-sm font-medium text-lime-ink"
-        title="Otwiera GitHub Actions: kliknij „Run workflow” (tylko właściciel repozytorium). Nowe dane pojawią się tu po ok. 10–15 min."
-      >
-        <Play className="size-3.5 fill-current" aria-hidden /> Analizuj <ExternalLink className="size-3 opacity-70" aria-hidden />
-      </a>
+      <div ref={wrap} className="relative">
+        <div className="flex h-10 items-stretch rounded-full bg-lime text-lime-ink shadow-[0_8px_24px_-12px_oklch(0.915_0.19_123/0.7)]">
+          <a href={workflow(0)} target="_blank" rel="noopener noreferrer" title={hint} className="press inline-flex items-center gap-2 whitespace-nowrap rounded-l-full pl-4 pr-3 text-sm font-medium">
+            <Play className="size-3.5 fill-current" aria-hidden />
+            <span>
+              Analizuj<span className="hidden sm:inline"> dziś</span>
+            </span>
+            <ExternalLink className="size-3 opacity-70" aria-hidden />
+          </a>
+          <span className="my-2.5 w-px bg-lime-ink/20" aria-hidden />
+          <button
+            type="button"
+            onClick={() => {
+              setLabels(DAYS.map((d) => dayLabel(d.n)));
+              setOpen((o) => !o);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label="Wybierz dzień analizy"
+            className="press inline-flex items-center rounded-r-full pl-2 pr-3"
+          >
+            <ChevronDown className={`size-4 transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+        </div>
+        {open ? (
+          <div role="menu" aria-label="Dzień analizy" className="menu-pop absolute right-0 top-full z-[var(--z-popover)] mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--shadow-pop)]">
+            {DAYS.map((d, i) => (
+              <a
+                key={d.n}
+                role="menuitem"
+                href={workflow(d.n)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setOpen(false)}
+                className="press flex w-full items-baseline justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm text-ink-2 hover:bg-surface-2 hover:text-ink"
+              >
+                <span>Analizuj {d.word}</span>
+                <span className="text-[0.75rem] text-ink-3 first-letter:uppercase">{labels[i]?.replace(/^(\S+),?\s/, "") ?? ""}</span>
+              </a>
+            ))}
+            <p className="px-3 pb-1.5 pt-2 text-[0.72rem] leading-snug text-ink-3">
+              Otwiera GitHub: kliknij „Run workflow” i potwierdź. Analiza z publikacją trwa ok. 10–15 min; kursy na kolejne dni bukmacherzy publikują stopniowo.
+            </p>
+          </div>
+        ) : null}
+      </div>
     </span>
   );
 }

@@ -1,0 +1,24 @@
+# One click on GitHub (Run workflow) analyses tomorrow and republishes the site.
+# The analyse button of the static page links here; it starts the main
+# workflow (pages.yml) with the date filled in. A run started with
+# GITHUB_TOKEN through workflow_dispatch does start, unlike other events.
+name: Analizuj jutro
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Uruchom analizę i publikację
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(TZ=Europe/Warsaw date -d '+1 day' +%F)
+          echo "Analiza na $day"
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f analyse=true -f days="$day"

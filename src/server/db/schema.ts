@@ -221,6 +221,8 @@ export const coupons = pgTable(
     summary: text("summary").notNull(),
     validation: jsonb("validation").notNull(),
     status: text("status").notNull().default("PENDING"),
+    /** "standard" (legs 1.20–1.30, total 3–4) or "short" (2–3 legs at higher prices). */
+    kind: text("kind").notNull().default("standard"),
     createdAt: tsz("created_at").notNull().defaultNow(),
     settledAt: tsz("settled_at"),
   },

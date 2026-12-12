@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SPORTS, type Bookmaker, type Sport } from "@/lib/domain";
-import { DEFAULT_SETTINGS, SettingsSchema } from "@/lib/settings-schema";
+import { DEFAULT_SETTINGS, SettingsSchema, shortProfile } from "@/lib/settings-schema";
 import { buildCoupons, minLegsFor, validateCoupon, type LegCandidate } from "@/server/engine/coupons";
 
 const asOf = new Date("2026-12-11T07:00:00Z");
@@ -135,5 +135,53 @@ describe("buildCoupons with one dominant sport", () => {
       for (const l of c.legs) bySport.set(l.sport, (bySport.get(l.sport) ?? 0) + 1);
       expect(Math.max(...bySport.values())).toBeLessThanOrEqual(DEFAULT_SETTINGS.maxPerSport);
     }
+  });
+});
+
+describe("short coupons (2–3 legs at higher prices)", () => {
+  const short = shortProfile(DEFAULT_SETTINGS);
+  const prices = [1.42, 1.5, 1.55, 1.62, 1.7, 1.78, 1.85, 1.9, 1.95, 2.0, 2.2, 1.25];
+  const pool = Array.from({ length: 24 }, (_, i) => leg(i, { price: prices[i % prices.length] }));
+  const { coupons } = buildCoupons(pool, new Set(), short, 2, asOf);
+
+  it("builds 2–3 legs priced 1.40–2.00 to a total of 3.40–3.70", () => {
+    expect(coupons.length).toBe(2);
+    for (const c of coupons) {
+      expect(c.legs.length).toBeGreaterThanOrEqual(2);
+      expect(c.legs.length).toBeLessThanOrEqual(3);
+      expect(c.totalOdds).toBeGreaterThanOrEqual(3.4);
+      expect(c.totalOdds).toBeLessThanOrEqual(3.7);
+      for (const l of c.legs) {
+        expect(l.price).toBeGreaterThanOrEqual(1.4);
+        expect(l.price).toBeLessThanOrEqual(2);
+      }
+    }
+  });
+
+  it("passes the same pre-publication checks against the short profile", () => {
+    for (const c of coupons) {
+      const checks = validateCoupon(c, coupons, new Set(), short, day(c.legs[0].startTime), day, asOf);
+      expect(checks.filter((k) => !k.ok)).toEqual([]);
+    }
+  });
+
+  it("takes only HIGH picks and never an event already on a coupon", () => {
+    const mixed = pool.map((l, i) => (i % 2 ? { ...l, confidence: "MODERATE" as const } : l));
+    const locked = new Set(["ev-0", "ev-2"]);
+    const r = buildCoupons(mixed, locked, short, 3, asOf);
+    for (const c of r.coupons) {
+      for (const l of c.legs) {
+        expect(l.confidence).toBe("HIGH");
+        expect(locked.has(l.eventId)).toBe(false);
+      }
+    }
+  });
+
+  it("leaves the standard profile untouched", () => {
+    expect(DEFAULT_SETTINGS.legOddsMin).toBe(1.2);
+    expect(DEFAULT_SETTINGS.legOddsMax).toBe(1.3);
+    expect(DEFAULT_SETTINGS.couponOddsMin).toBe(3);
+    expect(DEFAULT_SETTINGS.couponOddsMax).toBe(4);
+    expect(SettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
   });
 });

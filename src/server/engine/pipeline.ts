@@ -10,6 +10,7 @@ import { matchEvent } from "../providers/matching";
 import { activeProviders } from "../providers/registry";
 import type { EventDossier, NormalizedEvent, OddsEvent, OddsQuoteInput } from "../providers/types";
 import { loadSettings } from "../settings";
+import { shortProfile, type CouponKind } from "@/lib/settings-schema";
 import { env } from "../env";
 import { buildCoupons, roundOdds, validateCoupon, type BuiltCoupon, type CheckResult, type LegCandidate } from "./coupons";
 import { buildFactSheet, templateNarrative } from "./narrative";
@@ -392,15 +393,18 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
     });
 
     const quotesFor = (id: string) => freshest(quotesByEvent.get(id) ?? []);
-    const inRange = (id: string) =>
-      quotesFor(id).some(
-        (q) => q.available && settings.enabledBookmakers.includes(q.bookmaker) && q.price >= settings.legOddsMin - 1e-9 && q.price <= settings.legOddsMax + 1e-9,
-      );
+    const shortSettings = settings.shortEnabled ? shortProfile(settings) : null;
+    const quotedIn = (id: string, lo: number, hi: number) =>
+      quotesFor(id).some((q) => q.available && settings.enabledBookmakers.includes(q.bookmaker) && q.price >= lo - 1e-9 && q.price <= hi + 1e-9);
+    const inStandard = (id: string) => quotedIn(id, settings.legOddsMin, settings.legOddsMax);
+    const inShort = (id: string) => (shortSettings ? quotedIn(id, shortSettings.legOddsMin, shortSettings.legOddsMax) : false);
+    const inRange = (id: string) => inStandard(id) || inShort(id);
 
     // ───────── 3. Stats & 4. squads ─────────
+    // Standard-window events first, so the short profile never takes a statistics slot from them.
     const candidates = rows
       .filter((r) => r.status === "scheduled" && (new Date(r.startTime).getTime() - asOf.getTime()) / 60000 >= settings.minMinutesToStart && !r.isFriendly && inRange(r.id))
-      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+      .sort((a, b) => Number(inStandard(b.id)) - Number(inStandard(a.id)) || a.startTime.localeCompare(b.startTime));
     const dossierTargets = isDemo ? candidates : candidates.slice(0, env.dossierCap);
 
     const attemptsByEvent = new Map<string, SourceAttempt[]>();
@@ -518,7 +522,19 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
       const d = dossiers.get(r.id) ?? null;
       // Coverage only for events whose statistics were actually requested.
       const pre = attempts ? computeCoverage({ sport: r.sport as Sport, calendarSource: r.source, quotes: quotesFor(r.id), inRange: inRange(r.id), dossier: d, attempts, modelTier: null }) : null;
-      const a = analyseEvent(input, d, quotesFor(r.id), settings, asOf, pre ? { matchingError: pre.status === "MATCHING_ERROR", summary: pre.reasons.join(" ") } : undefined);
+      const linkInfo = pre ? { matchingError: pre.status === "MATCHING_ERROR", summary: pre.reasons.join(" ") } : undefined;
+      let a = analyseEvent(input, d, quotesFor(r.id), settings, asOf, linkInfo);
+      // Short coupons: an event that is not HIGH in the standard window is analysed
+      // again in the short window. One analysis is kept per event — the short one
+      // when it qualifies, or when the standard window had no price at all.
+      if (shortSettings && a.confidence !== "HIGH") {
+        const b = analyseEvent(input, d, quotesFor(r.id), shortSettings, asOf, linkInfo);
+        const noStandardPrice = a.stage === "prefilter" && a.rejectionCodes.includes("NO_ODDS_IN_RANGE") && b.stage !== "prefilter";
+        if (b.confidence === "HIGH" || noStandardPrice) {
+          b.detail.window = "short";
+          a = b;
+        }
+      }
       if (attempts) {
         a.detail.coverage = computeCoverage({ sport: r.sport as Sport, calendarSource: r.source, quotes: quotesFor(r.id), inRange: inRange(r.id), dossier: d, attempts, modelTier: a.detail.modelTier ?? null });
       }
@@ -571,36 +587,41 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
     const existingPicks = await db.select({ eventId: schema.picks.eventId }).from(schema.picks).where(eq(schema.picks.slateDate, slateDate));
     const locked = new Set(existingPicks.map((p) => p.eventId));
     const existingCoupons = await db
-      .select({ number: schema.coupons.number })
+      .select({ number: schema.coupons.number, kind: schema.coupons.kind })
       .from(schema.coupons)
       .where(eq(schema.coupons.slateDate, slateDate))
       .orderBy(desc(schema.coupons.number));
-    const maxNew = Math.max(0, settings.maxCoupons - existingCoupons.length);
+    const existingOf = (k: CouponKind) => existingCoupons.filter((c) => c.kind === k).length;
+    const maxNew = Math.max(0, settings.maxCoupons - existingOf("standard"));
     const rowById = new Map(rows.map((r) => [r.id, r]));
 
-    const pool: LegCandidate[] = [];
-    for (const [id, a] of results) {
-      if (!a.pick || a.confidence !== "HIGH" || locked.has(id)) continue;
-      const r = rowById.get(id)!;
-      pool.push({
-        analysisId: analysisIds.get(id)!,
-        eventId: id,
-        sport: r.sport as Sport,
-        competitionId: r.competitionId,
-        homeId: r.homeId,
-        awayId: r.awayId,
-        label: `${r.homeName} – ${r.awayName}`,
-        startTime: r.startTime,
-        market: a.pick.market,
-        selection: a.pick.selection,
-        line: a.pick.line,
-        blendedProb: a.blendedProb ?? 0,
-        modelProb: a.modelProb ?? 0,
-        ev: a.ev ?? 0,
-        confidence: a.confidence,
-        offers: a.detail.offers.filter((o) => o.price >= settings.legOddsMin - 1e-9 && o.price <= settings.legOddsMax + 1e-9),
-      });
-    }
+    const poolFor = (s: typeof settings, window: "short" | undefined): LegCandidate[] => {
+      const out: LegCandidate[] = [];
+      for (const [id, a] of results) {
+        if (!a.pick || a.confidence !== "HIGH" || locked.has(id) || a.detail.window !== window) continue;
+        const r = rowById.get(id)!;
+        out.push({
+          analysisId: analysisIds.get(id)!,
+          eventId: id,
+          sport: r.sport as Sport,
+          competitionId: r.competitionId,
+          homeId: r.homeId,
+          awayId: r.awayId,
+          label: `${r.homeName} – ${r.awayName}`,
+          startTime: r.startTime,
+          market: a.pick.market,
+          selection: a.pick.selection,
+          line: a.pick.line,
+          blendedProb: a.blendedProb ?? 0,
+          modelProb: a.modelProb ?? 0,
+          ev: a.ev ?? 0,
+          confidence: a.confidence,
+          offers: a.detail.offers.filter((o) => o.price >= s.legOddsMin - 1e-9 && o.price <= s.legOddsMax + 1e-9),
+        });
+      }
+      return out;
+    };
+    const pool = poolFor(settings, undefined);
 
     const built = await steps.run("coupons", "Generator AKO", async () => {
       if (maxNew === 0) return { value: { coupons: [] as BuiltCoupon[], notes: [`Osiągnięto dzienny limit ${settings.maxCoupons} kuponów.`] }, status: "skipped" as const, detail: `Limit ${settings.maxCoupons} kuponów na dzień już wykorzystany` };
@@ -639,7 +660,7 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
         if (checks.some((c) => !c.ok)) continue;
         number++;
         try {
-          const couponId = await publishCoupon(db, { coupon, checks, notes: built.notes, number, slateDate, runId, mode: providers.mode, asOf, rowById });
+          const couponId = await publishCoupon(db, { coupon, checks, notes: built.notes, number, slateDate, runId, mode: providers.mode, asOf, rowById, kind: "standard" });
           pub.push({ couponId, coupon });
           for (const l of coupon.legs) locked.add(l.eventId);
         } catch (e) {
@@ -654,6 +675,51 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
         detail: pub.length ? `Opublikowano ${pub.length} kupon(y): ${pub.map((p) => `kurs ${p.coupon.totalOdds.toFixed(2).replace(".", ",")}`).join(", ")}` : errors.length ? errors.join("; ") : "Nic do publikacji — brak rekomendacji spełniających kryteria",
       };
     });
+    // ───────── 10b. Short coupons (2–3 legs, higher prices) ─────────
+    // Built after the standard ones, from events analysed in the short window only,
+    // with the same builder and the same pre-publication checks.
+    const shortPublished: Array<{ couponId: number; coupon: BuiltCoupon }> = [];
+    if (!shortSettings) {
+      steps.skip("coupons-short", "Kupony krótkie", "Wyłączone w ustawieniach");
+    } else {
+      const maxShort = Math.max(0, shortSettings.maxCoupons - existingOf("short"));
+      const shortPool = poolFor(shortSettings, "short");
+      await steps.run("coupons-short", "Kupony krótkie (2–3 zdarzenia)", async () => {
+        if (maxShort === 0) return { value: null, status: "skipped" as const, detail: `Limit ${shortSettings.maxCoupons} krótkich kuponów na dzień już wykorzystany` };
+        const b = buildCoupons(shortPool, locked, shortSettings, maxShort, asOf);
+        let number = (existingCoupons[0]?.number ?? 0) + published.length;
+        const rejected: string[] = [];
+        const errors: string[] = [];
+        for (const c of b.coupons) {
+          const checks = validateCoupon(c, b.coupons, locked, shortSettings, slateDate, (iso) => warsawDate(iso), asOf);
+          const failed = checks.filter((k) => !k.ok);
+          if (failed.length) {
+            rejected.push(failed.map((k) => k.label).join(", "));
+            continue;
+          }
+          number++;
+          try {
+            const couponId = await publishCoupon(db, { coupon: c, checks, notes: b.notes, number, slateDate, runId, mode: providers.mode, asOf, rowById, kind: "short" });
+            shortPublished.push({ couponId, coupon: c });
+            for (const l of c.legs) locked.add(l.eventId);
+          } catch (e) {
+            number--;
+            errors.push(e instanceof Error ? e.message : String(e));
+          }
+        }
+        if (errors.length) warn = true;
+        const range = `${shortSettings.legOddsMin.toFixed(2).replace(".", ",")}–${shortSettings.legOddsMax.toFixed(2).replace(".", ",")}`;
+        return {
+          value: null,
+          status: errors.length || rejected.length ? ("warn" as const) : shortPublished.length ? ("ok" as const) : ("skipped" as const),
+          detail: shortPublished.length
+            ? `Opublikowano ${shortPublished.length} z puli ${shortPool.length} typów HIGH w przedziale ${range}: ${shortPublished.map((p) => `kurs ${p.coupon.totalOdds.toFixed(2).replace(".", ",")}`).join(", ")}${rejected.length ? ` · odrzucone w walidacji: ${rejected.join(" | ")}` : ""}`
+            : `Brak krótkiego kuponu (pula ${shortPool.length} typów HIGH w przedziale ${range}): ${[...b.notes, ...rejected.map((r) => `walidacja: ${r}`), ...errors].join(" ") || "żadna kombinacja nie spełnia reguł"}`,
+        };
+      });
+    }
+    published.push(...shortPublished);
+
     counts.couponsNew = published.length;
     counts.coupons = existingCoupons.length + published.length;
 
@@ -726,11 +792,12 @@ async function publishCoupon(
     mode: string;
     asOf: Date;
     rowById: Map<string, { sport: string; homeName: string; awayName: string }>;
+    kind: CouponKind;
   },
 ): Promise<number> {
   const { coupon } = o;
   const sports = [...new Set(coupon.legs.map((l) => l.sport))];
-  const summary = `${coupon.legs.length} zdarzeń · ${sports.length} ${sports.length === 1 ? "dyscyplina" : sports.length < 5 ? "dyscypliny" : "dyscyplin"} · kurs ${coupon.totalOdds.toFixed(2).replace(".", ",")}`;
+  const summary = `${o.kind === "short" ? "Krótki · " : ""}${coupon.legs.length} zdarzeń · ${sports.length} ${sports.length === 1 ? "dyscyplina" : sports.length < 5 ? "dyscypliny" : "dyscyplin"} · kurs ${coupon.totalOdds.toFixed(2).replace(".", ",")}`;
   return db.transaction(async (tx) => {
     const [c] = await tx
       .insert(schema.coupons)
@@ -744,6 +811,7 @@ async function publishCoupon(
         legs: coupon.legs.length,
         combinedProb: coupon.combinedProb,
         summary,
+        kind: o.kind,
         validation: { checks: o.checks, notes: o.notes },
         createdAt: o.asOf.toISOString(),
       })
@@ -894,7 +962,9 @@ export async function recheckUpcoming(asOf = new Date()): Promise<{ checked: num
       if (!available) alerts.push("Rynek zawieszony lub niedostępny u bukmachera");
       if (priceNow < pick.price - 0.015) alerts.push(`Kurs spadł z ${fmt(pick.price)} do ${fmt(priceNow)}`);
       if (priceNow > pick.price + 0.03) alerts.push(`Kurs wzrósł z ${fmt(pick.price)} do ${fmt(priceNow)} — rynek mógł zareagować na nowe informacje`);
-      if (priceNow < settings.legOddsMin) alerts.push(`Kurs poniżej progu ${fmt(settings.legOddsMin)}`);
+      // A short-coupon leg is priced above the standard window; its floor is the short one.
+      const floor = pick.price > settings.legOddsMax + 1e-9 ? settings.shortLegOddsMin : settings.legOddsMin;
+      if (priceNow < floor) alerts.push(`Kurs poniżej progu ${fmt(floor)}`);
     }
 
     let lineupStatus_ = "unknown";

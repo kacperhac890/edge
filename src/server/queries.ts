@@ -7,6 +7,7 @@ import { warsawDate } from "@/lib/time";
 import { getDb, schema } from "./db";
 import type { RunCounts, RunStep } from "./db/schema";
 import type { Narrative } from "./engine/narrative";
+import type { CouponKind } from "@/lib/settings-schema";
 import type { AnalysisDetail } from "./engine/selection";
 import { appMode, env } from "./env";
 import { EVALUATED_SOURCES, integratedSources } from "./providers/registry";
@@ -112,6 +113,7 @@ export interface CouponView {
   id: number;
   slateDate: string;
   number: number;
+  kind: CouponKind;
   mode: string;
   bookmaker: Bookmaker;
   totalOdds: number;
@@ -154,6 +156,7 @@ export async function couponsFor(where: { date?: string; from?: string; to?: str
     id: c.id,
     slateDate: c.slateDate,
     number: c.number,
+    kind: (c.kind === "short" ? "short" : "standard") as CouponKind,
     mode: c.mode,
     bookmaker: c.bookmaker as Bookmaker,
     totalOdds: c.totalOdds,

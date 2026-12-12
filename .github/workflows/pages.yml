@@ -65,11 +65,21 @@ jobs:
 
       - run: npm ci
 
+      # Node on the runner now and then aborts while PGlite compiles its WebAssembly
+      # ("Check failed: jit_page.has_value()", exit 133) before touching any data:
+      # such a crash is retried from an empty database, any other failure is not.
       - name: Przywróć bazę danych
         run: |
           if git fetch --depth=1 origin data 2>/dev/null; then
             git show FETCH_HEAD:snapshot.tar.gz | tar -xzf - -C "$RUNNER_TEMP"
-            npm run db:snapshot -- restore "$RUNNER_TEMP/snapshot"
+            for attempt in 1 2 3; do
+              code=0
+              npm run db:snapshot -- restore "$RUNNER_TEMP/snapshot" || code=$?
+              [ "$code" -eq 0 ] && break
+              if [ "$code" -ne 133 ] || [ "$attempt" -eq 3 ]; then exit "$code"; fi
+              echo "::warning::Node przerwał przywracanie bazy (kod 133) — próba $((attempt + 1))"
+              rm -rf .data
+            done
           else
             echo "Brak gałęzi data — pierwsza analiza zaczyna od pustej bazy"
           fi
@@ -79,6 +89,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.analyse
         env:
           DAYS: ${{ inputs.days }}
+          # Room for the short-coupon price window (1.40–2.00) next to the standard one.
+          EDGE_DOSSIER_CAP: "1000"
         # DAYS is split into words on purpose (several days); the script ignores anything that is not a date.
         run: npm run ci:refresh -- $DAYS
 

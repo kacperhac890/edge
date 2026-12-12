@@ -27,6 +27,12 @@ const FIELD: Record<string, string> = {
   bankrollUnits: "Bankroll",
   stakeUnits: "Stawka",
   monthlyBudgetPln: "Miesięczny limit",
+  shortLegOddsMin: "Krótki kupon — kurs zdarzenia min.",
+  shortLegOddsMax: "Krótki kupon — kurs zdarzenia maks.",
+  shortCouponOddsMin: "Krótki kupon — kurs min.",
+  shortCouponOddsMax: "Krótki kupon — kurs maks.",
+  shortMaxLegs: "Krótki kupon — maks. zdarzeń",
+  shortMaxCoupons: "Krótkie kupony dziennie",
 };
 function friendly(e: string) {
   const i = e.indexOf(": ");
@@ -93,6 +99,22 @@ export function SettingsForm({ initial, readOnly }: { initial: Settings; readOnl
         <Num label="Maks. kuponów dziennie" step="1" {...num("maxCoupons")} />
         <Num label="Maks. z jednej ligi na kupon" step="1" {...num("maxPerCompetition")} />
         <Num label="Maks. z jednej dyscypliny na kupon" step="1" {...num("maxPerSport")} />
+      </Group>
+
+      <Group
+        title="Kupony krótkie (2–3 zdarzenia)"
+        note="Osobny rodzaj kuponu obok AKO: mniej zdarzeń o wyższym kursie, łącznie ok. 3,50. Te same wymagania — wyłącznie typy HIGH; zdarzenie trafia najwyżej na jeden kupon dnia. Własny limit dzienny."
+      >
+        <label className="col-span-full flex items-center gap-3">
+          <input type="checkbox" checked={s.shortEnabled} onChange={(e) => setS((p) => ({ ...p, shortEnabled: e.target.checked }))} className="size-4 accent-[var(--lime)]" />
+          <span className="text-sm text-ink-2">Twórz kupony krótkie</span>
+        </label>
+        <Num label="Kurs zdarzenia — min." step="0.01" {...num("shortLegOddsMin")} />
+        <Num label="Kurs zdarzenia — maks." step="0.01" {...num("shortLegOddsMax")} />
+        <Num label="Kurs kuponu — min." step="0.01" {...num("shortCouponOddsMin")} />
+        <Num label="Kurs kuponu — maks." step="0.01" {...num("shortCouponOddsMax")} />
+        <Num label="Maks. zdarzeń na kuponie" step="1" {...num("shortMaxLegs")} />
+        <Num label="Maks. kuponów dziennie" step="1" {...num("shortMaxCoupons")} />
       </Group>
 
       <Group title="Progi jakości" note="Wyższe progi = mniej rekomendacji, ale lepiej uzasadnionych. Silnik nigdy nie obniża progów, żeby zbudować kupon.">

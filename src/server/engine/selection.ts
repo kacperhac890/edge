@@ -94,6 +94,11 @@ export interface AnalysisDetail {
   modelTier?: "full" | "results" | null;
   /** Item-by-item data completeness and the sources asked (attached by the pipeline). */
   coverage?: DataCoverage;
+  /**
+   * Set when the event was analysed in the short-coupon price window (higher
+   * prices, 2–3 legs) instead of the standard one. Attached by the pipeline.
+   */
+  window?: "short";
 }
 
 export interface AnalysisResult {

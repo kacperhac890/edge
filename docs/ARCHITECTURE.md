@@ -9,6 +9,7 @@
 | Rynek (`selection.ts`) | usuwa marżę (metoda potęgowa), łączy model z rynkiem w skali logitowej (waga modelu = 0,4 × jakość danych), liczy wartość oczekiwaną z uwzględnieniem zwrotu oraz przewagę nad uczciwym kursem (EV + marża bukmachera na tym wyborze) — progi jakości używają przewagi, bo przy jednym bukmacherze EV mierzy głównie jego marżę (mediana ~7% na kursach 1,20–1,30) | nie traktuje dużej rozbieżności jako okazji — odrzuca |
 | Claude (`ai/claude.ts`) | pisze uzasadnienie z arkusza faktów (JSON) | nie dodaje faktów; `guardNarrative` odrzuca każdą liczbę spoza cytowanych faktów, wtedy używany jest szablon |
 | Walidator (`coupons.ts`) | duplikaty wydarzeń i rynków, kursy, dostępność, korelacja, daty, jakość | kupon z jednym niezaliczonym testem nie jest publikowany |
+| Kupony krótkie (`pipeline.ts`, `shortProfile`) | wydarzenie, które nie ma oceny HIGH w przedziale 1,20–1,30, jest analizowane drugi raz w przedziale 1,40–2,00; z takich typów HIGH powstają kupony 2–3 zdarzeń za 3,40–3,70, po kuponach AKO, tym samym generatorem i walidatorem | nie zmienia kuponów AKO ani ich limitu; wydarzenie trafia najwyżej na jeden kupon dnia (unikalny indeks `picks`) |
 
 ## Przepływ dziennego przebiegu (`engine/pipeline.ts`)
 

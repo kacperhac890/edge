@@ -64,7 +64,7 @@ export default async function Dashboard() {
             "Dzisiejsza analiza jeszcze się nie odbyła."
           ) : coupons.length ? (
             <>
-              {coupons.length} {plural(coupons.length, "kupon", "kupony", "kuponów")} AKO z {c?.fetched ?? 0} wydarzeń — reszta nie przeszła progu jakości.
+              {couponHeadline(coupons.filter((x) => x.kind !== "short").length, coupons.filter((x) => x.kind === "short").length)} z {c?.fetched ?? 0} wydarzeń — reszta nie przeszła progu jakości.
             </>
           ) : (
             <>Dziś brak rekomendacji. Żadna kombinacja nie spełniła wymagań jakości.</>
@@ -90,7 +90,7 @@ export default async function Dashboard() {
         ) : (
           <EmptyState icon={<CalendarX2 className="size-6" />} title={run ? "Brak rekomendacji na dziś" : "Analiza jeszcze nie została uruchomiona"}>
             {run
-              ? run.steps.find((s) => s.key === "coupons")?.detail ?? "Niewystarczające dane do rekomendacji."
+              ? [run.steps.find((s) => s.key === "coupons")?.detail, run.steps.find((s) => s.key === "coupons-short")?.detail].filter(Boolean).join(" · ") || "Niewystarczające dane do rekomendacji."
               : HOW_TO_ANALYSE}
           </EmptyState>
         )}
@@ -234,4 +234,10 @@ export default async function Dashboard() {
       </section>
     </div>
   );
+}
+
+function couponHeadline(ako: number, short: number) {
+  const a = ako ? `${ako} ${plural(ako, "kupon", "kupony", "kuponów")} AKO` : "";
+  const b = short ? `${short} ${plural(short, "kupon krótki", "kupony krótkie", "kuponów krótkich")}` : "";
+  return [a, b].filter(Boolean).join(" i ");
 }

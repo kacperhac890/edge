@@ -28,7 +28,13 @@ export function CouponCard({ c, defaultOpen }: { c: CouponView; defaultOpen?: nu
       {/* Notch tab — the reference's "Live" pill, carrying the coupon number */}
       <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2">
         <div className="rounded-full bg-bg p-1.5">
-          <span className="block rounded-full bg-lime px-4 py-1 text-[0.75rem] font-semibold tracking-wide text-lime-ink">AKO #{c.number}</span>
+          {c.kind === "short" ? (
+            <span className="block rounded-full border border-lime/70 bg-surface-3 px-4 py-[3px] text-[0.75rem] font-semibold tracking-wide text-lime" title="Krótki kupon: 2–3 zdarzenia o wyższym kursie">
+              Krótki #{c.number}
+            </span>
+          ) : (
+            <span className="block rounded-full bg-lime px-4 py-1 text-[0.75rem] font-semibold tracking-wide text-lime-ink">AKO #{c.number}</span>
+          )}
         </div>
       </div>
 

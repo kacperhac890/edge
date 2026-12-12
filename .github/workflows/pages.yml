@@ -106,6 +106,12 @@ jobs:
           git commit -qm "Baza EDGE $(date '+%Y-%m-%d %H:%M')"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
 
+      - name: Zaszyfruj klucz przycisku analizy
+        env:
+          DISPATCH_TOKEN: ${{ secrets.EDGE_DISPATCH_TOKEN }}
+          ANALYSE_PASSWORD: ${{ secrets.EDGE_ANALYSE_PASSWORD }}
+        run: node scripts/seal-dispatch.mjs
+
       - name: Zbuduj stronę statyczną
         run: npm run build:static
         env:

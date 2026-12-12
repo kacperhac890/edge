@@ -36,11 +36,8 @@ async function main() {
 
   const db = await getDb();
   const cutoff = new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString();
-  // Provider caches are rebuilt by the next run; stored, they would only bloat the snapshot.
-  await db.execute(sql`delete from api_cache`);
   await db.execute(sql`delete from odds_quotes where fetched_at < ${cutoff}`);
   await db.execute(sql`delete from analyses a using analysis_runs r where a.run_id = r.id and r.as_of < ${cutoff} and not exists (select 1 from picks p where p.analysis_id = a.id)`);
-  await db.execute(sql`vacuum full`);
   console.log("database trimmed");
   // A failed analysis still publishes: the site shows the failed run and the last good data.
   console.log(failed ? "done with errors" : "done");

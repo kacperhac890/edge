@@ -120,9 +120,9 @@ Migracja `0001_immutable_recommendations.sql` zakłada wyzwalacze: kursy, rynki 
 
 `.github/workflows/pages.yml` publikuje migawkę aplikacji na GitHub Pages (`https://<konto>.github.io/edge/`):
 
-1. Przywraca bazę PGlite z gałęzi `data` (jeden commit z `pglite-live.tar.gz`, nadpisywany przy każdym przebiegu).
-2. `npm run ci:refresh` — analiza dnia (od 15:00 także jutra), rozliczenie, ponowne sprawdzenie nóg kuponów; potem przycięcie bazy (bez cache dostawców, kursy i analizy starsze niż 14 dni poza tymi z kuponów).
-3. Zapisuje bazę z powrotem na gałąź `data`.
+1. Odtwarza bazę PGlite ze zrzutu na gałęzi `data` (jeden commit z `snapshot.tar.gz`, nadpisywany przy każdym przebiegu; `npm run db:snapshot -- restore`). Zrzut to binarny COPY każdej tabeli — kilka MB zamiast ~250 MB katalogu PGlite z dziennikiem WAL; cache dostawców (`api_cache`) nie jest zapisywany.
+2. `npm run ci:refresh` — analiza dnia (od 15:00 także jutra), rozliczenie, ponowne sprawdzenie nóg kuponów; potem przycięcie bazy (kursy i analizy starsze niż 14 dni, poza tymi z kuponów).
+3. Zapisuje zrzut z powrotem na gałąź `data` (`npm run db:snapshot -- save`).
 4. `npm run build:static` — `next build` z `NEXT_PUBLIC_EDGE_STATIC=1` i `output: "export"`; trasy API i logowanie są na czas budowania odkładane na bok. Każdy proces renderujący czyta własną kopię bazy.
 5. `scripts/check-static-links.mjs` sprawdza, czy każdy wewnętrzny link prowadzi do wygenerowanej strony; potem wdrożenie.
 

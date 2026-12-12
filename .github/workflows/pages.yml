@@ -51,9 +51,8 @@ jobs:
       - name: Przywróć bazę danych
         run: |
           if git fetch --depth=1 origin data 2>/dev/null; then
-            mkdir -p .data
-            git show FETCH_HEAD:pglite-live.tar.gz | tar -xzf - -C .data
-            echo "Baza przywrócona z gałęzi data"
+            git show FETCH_HEAD:snapshot.tar.gz | tar -xzf - -C "$RUNNER_TEMP"
+            npm run db:snapshot -- restore "$RUNNER_TEMP/snapshot"
           else
             echo "Brak gałęzi data — pierwsza analiza zaczyna od pustej bazy"
           fi
@@ -71,15 +70,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar -czf "$RUNNER_TEMP/pglite-live.tar.gz" -C .data pglite-live
-          ls -lh "$RUNNER_TEMP/pglite-live.tar.gz"
-          snap="$RUNNER_TEMP/data-branch"
-          mkdir -p "$snap" && cp "$RUNNER_TEMP/pglite-live.tar.gz" "$snap/"
-          cd "$snap"
+          rm -rf "$RUNNER_TEMP/snapshot"
+          npm run db:snapshot -- save "$RUNNER_TEMP/snapshot"
+          branch="$RUNNER_TEMP/data-branch"
+          mkdir -p "$branch"
+          tar -czf "$branch/snapshot.tar.gz" -C "$RUNNER_TEMP" snapshot
+          ls -lh "$branch/snapshot.tar.gz"
+          cd "$branch"
           git init -q -b data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pglite-live.tar.gz
+          git add snapshot.tar.gz
           git commit -qm "Baza EDGE po analizie $(date '+%Y-%m-%d %H:%M')"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
 

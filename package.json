@@ -13,6 +13,7 @@
     "seed": "tsx --conditions=react-server scripts/seed.ts",
     "analyze": "tsx --conditions=react-server scripts/analyze.ts",
     "ci:refresh": "tsx --conditions=react-server scripts/ci-refresh.ts",
+    "db:snapshot": "tsx --conditions=react-server scripts/db-snapshot.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

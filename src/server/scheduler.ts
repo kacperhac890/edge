@@ -1,16 +1,11 @@
-import { warsawDate, warsawToUtc } from "@/lib/time";
-import { getDb, schema } from "./db";
-import { and, eq, gte } from "drizzle-orm";
 import { recheckUpcoming, RunBusyError, settleDue } from "./engine/pipeline";
-import { continueJob, startJob } from "./jobs";
 import { logger } from "./lib/logger";
-import { loadSettings } from "./settings";
 
 /**
  * In-process scheduler for single-server deployments (EDGE_SCHEDULER=internal).
- * Every 5 minutes: run today's analysis once after `analysisTime`, re-check
- * upcoming picks, settle finished events. Serverless deployments should set
- * EDGE_SCHEDULER=off and call /api/cron/* instead.
+ * Every 5 minutes: re-check upcoming picks and settle finished events. The
+ * analysis itself never starts on its own — only from the "Analizuj" button.
+ * Serverless deployments should set EDGE_SCHEDULER=off and call /api/cron/* instead.
  */
 declare global {
   var __edgeScheduler: NodeJS.Timeout | undefined;
@@ -19,21 +14,6 @@ declare global {
 async function tick() {
   const now = new Date();
   try {
-    const settings = await loadSettings();
-    const today = warsawDate(now);
-    const db = await getDb();
-    // The day's own run: one made on the day itself, after the scheduled hour. A run made
-    // the evening before (analysis of "tomorrow") does not count — odds and line-ups move.
-    const due = warsawToUtc(today, settings.analysisTime);
-    const done = await db
-      .select({ id: schema.analysisRuns.id })
-      .from(schema.analysisRuns)
-      .where(and(eq(schema.analysisRuns.slateDate, today), gte(schema.analysisRuns.asOf, due.toISOString())))
-      .limit(1);
-    if (!done.length && now >= due) {
-      const job = await startJob(today, "schedule");
-      await continueJob(job.id);
-    }
     await recheckUpcoming(now);
     await settleDue(now);
   } catch (e) {

@@ -4,6 +4,7 @@
  * the database before it is stored for the next run.
  *   npm run ci:refresh                 → today, plus tomorrow from 15:00 Warsaw time
  *   npm run ci:refresh -- 2026-12-13   → the given day(s)
+ *   npm run ci:refresh -- --settle-only → no analysis: settle and re-check only
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "../src/server/db";
@@ -15,14 +16,15 @@ const KEEP_DAYS = 14;
 
 async function main() {
   const today = warsawDate();
+  const settleOnly = process.argv.includes("--settle-only");
   const days = process.argv.slice(2).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
-  if (!days.length) {
+  if (!days.length && !settleOnly) {
     days.push(today);
     if (warsawHour(new Date()) >= 15) days.push(addDays(today, 1));
   }
   let failed = false;
   for (const day of days) {
-    const r = await runAnalysis({ trigger: "schedule", slateDate: day });
+    const r = await runAnalysis({ trigger: "manual", slateDate: day });
     console.log(`${day}: run #${r.runId} ${r.status}`);
     for (const s of r.steps) console.log(`  ${s.status.padEnd(7)} ${s.label.padEnd(28)} ${String(s.ms).padStart(7)} ms  ${s.detail}`);
     console.log("  counts", JSON.stringify(r.counts));

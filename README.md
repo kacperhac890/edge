@@ -35,7 +35,7 @@ Bez kluczy API aplikacja działa w **trybie DEMO**: syntetyczne ligi, drużyny, 
 
 ## Automatyzacja
 
-- `EDGE_SCHEDULER=internal` (domyślnie): harmonogram w procesie Node — codzienna analiza o godzinie z Ustawień, ponowna weryfikacja kursów i składów przed startem, rozliczanie wyników.
+- `EDGE_SCHEDULER=internal` (domyślnie): harmonogram w procesie Node — ponowna weryfikacja kursów i składów przed startem i rozliczanie wyników. Sama analiza uruchamia się tylko przyciskiem „Analizuj”.
 - Zewnętrzny cron: `GET /api/cron/daily|recheck|settle` z nagłówkiem `Authorization: Bearer $CRON_SECRET`.
 - Ręcznie: przycisk **Analizuj dzisiaj** w nagłówku.
 

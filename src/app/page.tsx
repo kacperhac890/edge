@@ -8,7 +8,7 @@ import { ConfidenceBadge, DemoNotice, EmptyState, SectionTitle } from "@/compone
 import { describePick, SPORT_LABEL, SPORTS, type Sport } from "@/lib/domain";
 import { odds, pct, plural, signedPct, units } from "@/lib/format";
 import { formatTime, warsawDate, warsawHour } from "@/lib/time";
-import { eventHref, HOW_TO_ANALYSE, STATIC_REFRESH, STATIC_SITE } from "@/lib/links";
+import { eventHref, HOW_TO_ANALYSE } from "@/lib/links";
 import { couponsFor, engineStatus, recentForm, slate } from "@/server/queries";
 
 function greeting(hour: number) {
@@ -71,11 +71,7 @@ export default async function Dashboard() {
           )}
         </h1>
         <p className="mt-2 text-sm text-ink-3">
-          {STATIC_SITE
-            ? `${run ? `Analiza z ${formatTime(run.asOf)} · ` : ""}aktualizacja automatyczna codziennie ${STATIC_REFRESH}`
-            : run
-              ? `Analiza z ${formatTime(run.asOf)} · harmonogram codziennie o ${status.analysisTime}`
-              : `Automatyczna analiza o ${status.analysisTime} lub ręcznie przyciskiem „Analizuj dzisiaj”.`}
+          {run ? `Analiza z ${formatTime(run.asOf)} · uruchamiana tylko na żądanie` : HOW_TO_ANALYSE}
         </p>
       </section>
 

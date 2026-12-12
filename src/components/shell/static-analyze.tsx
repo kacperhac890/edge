@@ -101,7 +101,7 @@ export function StaticAnalyze({ repo, builtAt, builtLabel }: { repo: string | nu
   );
   if (!repo) return stamp;
   const workflow = (n: number) => `https://github.com/${repo}/actions/workflows/analyse-${n}.yml`;
-  const hint = "Otwiera GitHub Actions: kliknij „Run workflow”, potem zielony przycisk (tylko właściciel repozytorium). Nowe dane pojawią się tu po ok. 10–15 min.";
+  const hint = "Otwiera GitHub Actions: kliknij „Run workflow”, wpisz hasło i potwierdź (tylko właściciel repozytorium). Nowe dane pojawią się tu po ok. 10–15 min.";
 
   if (state.kind === "running")
     return (
@@ -174,7 +174,7 @@ export function StaticAnalyze({ repo, builtAt, builtLabel }: { repo: string | nu
               </a>
             ))}
             <p className="px-3 pb-1.5 pt-2 text-[0.72rem] leading-snug text-ink-3">
-              Otwiera GitHub: kliknij „Run workflow” i potwierdź. Analiza z publikacją trwa ok. 10–15 min; kursy na kolejne dni bukmacherzy publikują stopniowo.
+              Otwiera GitHub: kliknij „Run workflow”, wpisz hasło i potwierdź. Analiza z publikacją trwa ok. 10–15 min; kursy na kolejne dni bukmacherzy publikują stopniowo.
             </p>
           </div>
         ) : null}

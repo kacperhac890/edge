@@ -126,7 +126,7 @@ Migracja `0001_immutable_recommendations.sql` zakłada wyzwalacze: kursy, rynki 
 4. `npm run build:static` — `next build` z `NEXT_PUBLIC_EDGE_STATIC=1` i `output: "export"`; trasy API i logowanie są na czas budowania odkładane na bok. Każdy proces renderujący czyta własną kopię bazy.
 5. `scripts/check-static-links.mjs` sprawdza, czy każdy wewnętrzny link prowadzi do wygenerowanej strony; potem wdrożenie.
 
-Harmonogram: 7:30, 12:30 i 17:30 (czas zimowy), ręcznie z zakładki Actions („Run workflow”), a push na `main` tylko przebudowuje strony. Migawka zawiera strony dni od wczoraj do +2, przebiegi z tych dni, wydarzenia, które przeszły filtr kursu, oraz wszystkie nogi kuponów. Nie ma w niej przycisku analizy, logowania ani zmiany ustawień — to wymaga serwera (`npm run dev`, Vercel).
+Analiza uruchamia się wyłącznie na żądanie: przycisk „Analizuj” na stronie otwiera workflow `analyse-0/1/2.yml` (dziś / jutro / pojutrze), który po sprawdzeniu hasła (sekret `EDGE_ANALYSE_PASSWORD`) uruchamia `pages.yml` z datą. Harmonogram (8:15 i 23:15 czasu zimowego) tylko rozlicza zakończone kupony i publikuje stronę, bez analizy; push na `main` tylko przebudowuje strony. Migawka zawiera strony dni od wczoraj do +2, przebiegi z tych dni, wydarzenia, które przeszły filtr kursu, oraz wszystkie nogi kuponów. Nie ma w niej logowania ani zmiany ustawień — to wymaga serwera (`npm run dev`).
 
 Dni, przebiegi i filtry są w ścieżce URL (`/coupons/2026-12-12`, `/events/day/…`, `/analysis/run/42`, `/history/runs`, `/performance/brutto/football`), więc te same adresy działają z serwerem i bez niego. Identyfikator wydarzenia w adresie ma `~` zamiast `:`.
 

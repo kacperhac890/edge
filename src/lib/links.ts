@@ -11,11 +11,9 @@ export const STATIC_SITE = process.env.NEXT_PUBLIC_EDGE_STATIC === "1";
 export const STATIC_WINDOW_BACK = 1;
 
 /** When the GitHub Actions workflow refreshes the snapshot (.github/workflows/pages.yml, times in Warsaw). */
-export const STATIC_REFRESH = "ok. 7:30, 12:30 i 17:30";
-
-/** What starts an analysis, for empty states. */
 export const HOW_TO_ANALYSE = STATIC_SITE
-  ? `Analiza uruchamia się automatycznie codziennie ${STATIC_REFRESH} albo przyciskiem „Analizuj” (GitHub Actions).` : "Kliknij „Analizuj”, aby pobrać terminarz i kursy oraz przeanalizować wydarzenia.";
+  ? "Analiza uruchamia się wyłącznie na żądanie: przycisk „Analizuj” (GitHub Actions, wymaga hasła)."
+  : "Kliknij „Analizuj”, aby pobrać terminarz i kursy oraz przeanalizować wydarzenia.";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const isDay = (s: string | undefined): s is string => Boolean(s && DAY.test(s));

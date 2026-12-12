@@ -123,10 +123,6 @@ export function SettingsForm({ initial, readOnly }: { initial: Settings; readOnl
       </Group>
 
       <Group title="Automatyzacja">
-        <label className="flex flex-col">
-          <span className="mb-1.5 flex flex-1 items-end text-[0.8rem] text-ink-3">Godzina codziennej analizy</span>
-          <input type="time" value={s.analysisTime} onChange={(e) => setS((p) => ({ ...p, analysisTime: e.target.value }))} className="field num" />
-        </label>
         <Num label="Ponowna weryfikacja przed startem (min)" step="5" {...num("recheckMinutesBefore")} />
         <label className="flex flex-col">
           <span className="mb-1.5 flex flex-1 items-end text-[0.8rem] text-ink-3">Uzasadnienia</span>

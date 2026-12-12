@@ -112,8 +112,9 @@ export function StaticAnalyze({ repo, builtAt, builtLabel }: { repo: string | nu
           sawActive.current = true;
           setState({ kind: "running", run, since: new Date(run.run_started_at || run.created_at).getTime() });
           timer = setTimeout(check, POLL_MS);
-        } else if (run.conclusion === "success" && new Date(run.updated_at) > new Date(builtAt) && (sawActive.current || Date.now() - new Date(run.updated_at).getTime() < 30 * 60_000)) {
-          // Published after this page was built: newer data is out.
+        } else if (run.conclusion === "success" && sawActive.current && new Date(run.updated_at) > new Date(builtAt)) {
+          // A run this page watched has published: newer data is out. (A run that ended before
+          // the page was opened is what built it, so it does not count.)
           setState({ kind: "ready" });
         } else if (sawActive.current && run.conclusion && run.conclusion !== "success") {
           setState({ kind: "failed", run });

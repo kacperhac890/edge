@@ -9,6 +9,7 @@ import { ConfidenceBadge, DemoNotice, EmptyState, SectionTitle } from "@/compone
 import { describePick, SPORTS, type Sport } from "@/lib/domain";
 import { odds, pct, plural, signedPct, units } from "@/lib/format";
 import { formatTime, warsawDate, warsawHour } from "@/lib/time";
+import { eventHref, eventLinked, HOW_TO_ANALYSE, STATIC_REFRESH, STATIC_SITE } from "@/lib/links";
 import { couponsFor, engineStatus, recentForm, slate } from "@/server/queries";
 
 function greeting(hour: number) {
@@ -38,6 +39,7 @@ export default async function Dashboard() {
     onCoupon: r.onCoupon,
     finished: r.status === "finished" || new Date(r.startTime) < new Date(),
     pick: r.analysis?.market && r.analysis.confidence !== "REJECTED" ? describePick(r.analysis.market, r.analysis.selection!, r.analysis.line, r.home, r.away, r.sport) : null,
+    linked: eventLinked(r.analysis),
   }));
 
   const recs = rows
@@ -72,7 +74,11 @@ export default async function Dashboard() {
           )}
         </h1>
         <p className="mt-2 text-sm text-ink-3">
-          {run ? `Analiza z ${formatTime(run.asOf)} · harmonogram codziennie o ${status.analysisTime}` : `Automatyczna analiza o ${status.analysisTime} lub ręcznie przyciskiem „Analizuj dzisiaj”.`}
+          {STATIC_SITE
+            ? `${run ? `Analiza z ${formatTime(run.asOf)} · ` : ""}aktualizacja automatyczna codziennie ${STATIC_REFRESH}`
+            : run
+              ? `Analiza z ${formatTime(run.asOf)} · harmonogram codziennie o ${status.analysisTime}`
+              : `Automatyczna analiza o ${status.analysisTime} lub ręcznie przyciskiem „Analizuj dzisiaj”.`}
         </p>
       </section>
 
@@ -124,7 +130,7 @@ export default async function Dashboard() {
           <EmptyState icon={<CalendarX2 className="size-6" />} title={run ? "Brak rekomendacji na dziś" : "Analiza jeszcze nie została uruchomiona"}>
             {run
               ? run.steps.find((s) => s.key === "coupons")?.detail ?? "Niewystarczające dane do rekomendacji."
-              : "Kliknij „Analizuj dzisiaj”, aby pobrać terminarz i kursy oraz przeanalizować wydarzenia."}
+              : HOW_TO_ANALYSE}
           </EmptyState>
         )}
       </section>
@@ -136,7 +142,7 @@ export default async function Dashboard() {
             <ul className="-mx-2">
               {recs.map((r) => (
                 <li key={r.id}>
-                  <Link href={`/events/${encodeURIComponent(r.id)}`} className="row-hover press flex items-center gap-3 rounded-xl px-2 py-2.5">
+                  <Link href={eventHref(r.id)} className="row-hover press flex items-center gap-3 rounded-xl px-2 py-2.5">
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-ink-2">
                       <SportIcon sport={r.sport} size={15} />
                     </span>

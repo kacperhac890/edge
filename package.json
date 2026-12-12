@@ -5,12 +5,14 @@
   "scripts": {
     "dev": "next dev -p 3250",
     "build": "next build",
+    "build:static": "node scripts/build-static.mjs",
     "start": "next start -p 3250",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "seed": "tsx --conditions=react-server scripts/seed.ts",
     "analyze": "tsx --conditions=react-server scripts/analyze.ts",
+    "ci:refresh": "tsx --conditions=react-server scripts/ci-refresh.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

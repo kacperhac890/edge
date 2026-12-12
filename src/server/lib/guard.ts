@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { env } from "../env";
+import { STATIC_SITE } from "@/lib/links";
 
 /** Mutating UI endpoints accept same-origin requests only (CSRF guard). */
 export function sameOrigin(req: Request): boolean {
@@ -73,12 +74,13 @@ export function canActRequest(req: Request): boolean {
 
 /** Server components: same question, from the incoming cookies. */
 export async function canAct(): Promise<boolean> {
+  if (STATIC_SITE) return false;
   return allowed((await cookies()).get(ADMIN_COOKIE)?.value);
 }
 
 /** Whether the site has a login at all (a password is configured). */
 export function loginEnabled(): boolean {
-  return Boolean(env.adminPassword);
+  return !STATIC_SITE && Boolean(env.adminPassword);
 }
 
 export const ACTION_DENIED = "Ta akcja wymaga zalogowania (hasło administratora).";

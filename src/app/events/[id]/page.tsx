@@ -10,23 +10,30 @@ import { Callout, ConfidenceBadge, cx, DemoNotice, Pill, ResultBadge, SectionTit
 import { BOOKMAKER_LABEL, BOOKMAKERS, describePick, MARKET_LABEL, REJECTION_CODES, SPORT_LABEL, type Bookmaker, type RejectionCode } from "@/lib/domain";
 import { odds, pct } from "@/lib/format";
 import { formatMetric, SPORT_METRICS } from "@/lib/metrics";
-import { formatDateShort, formatDateTime, relativeMinutes } from "@/lib/time";
+import { formatDateShort, formatDateTime, relativeMinutes, warsawDate } from "@/lib/time";
+import { couponsHref, eventIdFromSlug, eventsDayHref } from "@/lib/links";
 import type { Fact } from "@/server/engine/context";
 import type { SideDossier } from "@/server/providers/types";
 import { eventDetail } from "@/server/queries";
+import { eventsDayLinked, staticEventSlugs } from "@/server/static-pages";
+
+export async function generateStaticParams() {
+  return (await staticEventSlugs()).map((id) => ({ id }));
+}
 
 export async function generateMetadata({ params }: PageProps<"/events/[id]">): Promise<Metadata> {
-  const d = await eventDetail(decodeURIComponent((await params).id));
+  const d = await eventDetail(eventIdFromSlug((await params).id));
   return { title: d ? `${d.event.homeName} – ${d.event.awayName}` : "Wydarzenie" };
 }
 
 const LINEUP: Record<string, string> = { confirmed: "Składy potwierdzone", predicted: "Składy przewidywane", unknown: "Składy nieznane" };
 
 export default async function EventPage({ params }: PageProps<"/events/[id]">) {
-  const id = decodeURIComponent((await params).id);
+  const id = eventIdFromSlug((await params).id);
   const d = await eventDetail(id);
   if (!d) notFound();
   const { event: e, dossier, analysis: a } = d;
+  const today = warsawDate();
   const started = new Date(e.startTime) <= new Date();
   const metrics = SPORT_METRICS[e.sport];
   const pickLabel = a?.market ? describePick(a.market, a.selection!, a.line, e.homeName, e.awayName, e.sport) : null;
@@ -48,7 +55,7 @@ export default async function EventPage({ params }: PageProps<"/events/[id]">) {
   return (
     <div className="space-y-8">
       <div className="rise">
-        <Link href={`/events${e.slateDate ? `?date=${e.slateDate}` : ""}`} className="press mb-5 inline-flex items-center gap-1.5 text-sm text-ink-3 hover:text-ink">
+        <Link href={e.slateDate && eventsDayLinked(e.slateDate) ? eventsDayHref(e.slateDate, today) : "/events"} className="press mb-5 inline-flex items-center gap-1.5 text-sm text-ink-3 hover:text-ink">
           <ArrowLeft className="size-4" /> Wydarzenia
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-[0.8rem] text-ink-3">
@@ -83,7 +90,7 @@ export default async function EventPage({ params }: PageProps<"/events/[id]">) {
             <div className="flex flex-wrap items-center gap-2">
               {a ? <ConfidenceBadge c={a.confidence} /> : <Pill>Bez analizy</Pill>}
               {d.pick ? (
-                <Link href={`/coupons?date=${d.pick.slateDate}`} className="press rounded-full bg-lime px-2.5 py-0.5 text-[0.72rem] font-semibold text-lime-ink">
+                <Link href={couponsHref(d.pick.slateDate, today)} className="press rounded-full bg-lime px-2.5 py-0.5 text-[0.72rem] font-semibold text-lime-ink">
                   AKO #{d.pick.couponNumber}
                 </Link>
               ) : null}

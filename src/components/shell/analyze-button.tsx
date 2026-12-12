@@ -1,9 +1,10 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Check, ChevronDown, LoaderCircle, Play, TriangleAlert } from "lucide-react";
 import { addDays, dayWord, formatDateLong } from "@/lib/time";
+import { couponsHref, dayOnScreen, eventsDayHref } from "@/lib/links";
 import { cx } from "../ui";
 
 type State =
@@ -25,20 +26,17 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** Pages that show one day and take `?date=`: the button analyses the day on screen. */
-const DATED = ["/events", "/coupons"];
-
 /**
  * Runs the analysis for today, or for a day ahead. The main button follows the
- * day on screen (/events?date=… → that day); the menu picks any allowed day.
+ * day on screen (/events/day/… or /coupons/… → that day); the menu picks any allowed day.
  */
 export function AnalyzeButton({ busy, today, daysAhead }: { busy?: boolean; today: string; daysAhead: number }) {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useSearchParams();
   const days = Array.from({ length: daysAhead + 1 }, (_, i) => addDays(today, i));
-  const onScreen = params.get("date");
-  const target = onScreen && DATED.includes(pathname) && days.includes(onScreen) ? onScreen : today;
+  const dated = dayOnScreen(pathname);
+  const onScreen = dated ? (dated.date ?? today) : null;
+  const target = onScreen && days.includes(onScreen) ? onScreen : today;
 
   const [state, setState] = useState<State>(busy ? { kind: "running", date: null, jobId: null, step: null, since: 0, clicked: false } : { kind: "idle" });
   const [now, setNow] = useState(0);
@@ -78,9 +76,9 @@ export function AnalyzeButton({ busy, today, daysAhead }: { busy?: boolean; toda
     });
     // Show the analysed day: stay on a dated page, otherwise open that day's events.
     const date = job.date;
-    const showing = DATED.includes(pathname) ? (onScreen ?? today) : date === today ? date : null;
+    const showing = dated ? onScreen : date === today ? date : null;
     if (showing === date) startTransition(() => router.refresh());
-    else router.push(`${DATED.includes(pathname) ? pathname : "/events"}${date === today ? "" : `?date=${date}`}`);
+    else router.push(dated?.base === "/coupons" ? couponsHref(date, today) : eventsDayHref(date, today));
   };
 
   // While a run is on, follow it on the server: step, elapsed time, outcome.

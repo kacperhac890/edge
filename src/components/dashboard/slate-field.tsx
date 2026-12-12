@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { SPORT_LABEL, type Confidence, type Sport } from "@/lib/domain";
+import { eventHref } from "@/lib/links";
 import { SportIcon } from "../sport-icon";
 import { cx } from "../ui";
 
@@ -17,6 +18,8 @@ export interface FieldEvent {
   onCoupon: number | null;
   finished: boolean;
   pick: string | null;
+  /** Whether the event has its own page (a static snapshot carries pages for analysed events only). */
+  linked: boolean;
 }
 
 /**
@@ -78,11 +81,12 @@ export function SlateField({ events, sports, nowHour, from, to }: { events: Fiel
         {/* events */}
         {events.map((e, i) => {
           const strong = e.onCoupon != null || e.conf === "HIGH";
+          const Dot = e.linked ? Link : "span";
           return (
-            <Link
+            <Dot
               key={e.id}
-              href={`/events/${encodeURIComponent(e.id)}`}
-              tabIndex={strong ? 0 : -1}
+              href={e.linked ? eventHref(e.id) : undefined!}
+              tabIndex={strong && e.linked ? 0 : -1}
               aria-label={`${e.label}, ${e.time}${e.onCoupon ? `, na kuponie ${e.onCoupon}` : e.conf ? `, ocena ${e.conf}` : ""}`}
               onMouseEnter={(ev) => show(e, ev.currentTarget)}
               onFocus={(ev) => show(e, ev.currentTarget)}
@@ -106,7 +110,7 @@ export function SlateField({ events, sports, nowHour, from, to }: { events: Fiel
                   strong && "hover:scale-125",
                 )}
               />
-            </Link>
+            </Dot>
           );
         })}
       </div>

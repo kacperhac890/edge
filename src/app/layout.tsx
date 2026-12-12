@@ -4,6 +4,8 @@ import Link from "next/link";
 import { BottomNav, SideNav } from "@/components/shell/nav-links";
 import { Logo } from "@/components/shell/logo";
 import { TopBar } from "@/components/shell/topbar";
+import { connection } from "next/server";
+import { STATIC_SITE } from "@/lib/links";
 import "./globals.css";
 
 const onest = Onest({ variable: "--font-onest", subsets: ["latin", "latin-ext"], display: "swap" });
@@ -19,10 +21,10 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
-// Every view reads the latest analysis from the database.
-export const dynamic = "force-dynamic";
-
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // With a server every view reads the latest analysis on request; a static
+  // snapshot renders them all once, at build time.
+  if (!STATIC_SITE) await connection();
   return (
     <html lang="pl" className={`${onest.variable} h-full`}>
       <body className="min-h-full">

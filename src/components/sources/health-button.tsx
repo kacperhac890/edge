@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { LoaderCircle, PlugZap } from "lucide-react";
 import { cx } from "../ui";
+import { STATIC_SITE } from "@/lib/links";
 
 export function HealthButton({ id, disabled, locked }: { id: string; disabled?: boolean; locked?: boolean }) {
   const [s, setS] = useState<{ state: "idle" | "busy" | "done"; ok?: boolean; detail?: string }>({ state: "idle" });
+  // A static snapshot has no server to test from.
+  if (STATIC_SITE) return null;
   async function test() {
     setS({ state: "busy" });
     try {

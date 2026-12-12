@@ -3,6 +3,7 @@ import { SettingsForm } from "@/components/settings/settings-form";
 import Link from "next/link";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { Callout, PageHeader } from "@/components/ui";
+import { STATIC_SITE } from "@/lib/links";
 import { canAct, loginEnabled } from "@/server/lib/guard";
 import { loadSettings } from "@/server/settings";
 
@@ -17,7 +18,11 @@ export default async function SettingsPage() {
         sub="Parametry silnika analizy i generatora kuponów. Walidowane po stronie serwera."
         actions={admin && loginEnabled() ? <LogoutButton /> : undefined}
       />
-      {!admin ? (
+      {STATIC_SITE ? (
+        <Callout tone="info" title="Tylko do odczytu">
+          To statyczna wersja strony: pokazuje ustawienia, z którymi powstała analiza. Zmienia się je w wersji z serwerem (lokalnie, <code className="rounded bg-surface-3 px-1">npm run dev</code>).
+        </Callout>
+      ) : !admin ? (
         <Callout tone="info" title="Tylko do odczytu">
           Zmiana ustawień wymaga hasła administratora.{" "}
           <Link href="/login?next=/settings" className="text-lime underline underline-offset-2">

@@ -116,6 +116,20 @@ Migracja `0001_immutable_recommendations.sql` zakłada wyzwalacze: kursy, rynki 
 - **Redis** — cache i blokady mieszczą się w PostgreSQL przy dziennym rytmie pracy.
 - **Scrapowanie HTML** — Betclic i Flashscore to feedy danych, z których korzystają same strony (protobuf / tekst), nie parsowanie HTML; brak obchodzenia zabezpieczeń antybotowych.
 
+## Strona statyczna (GitHub Pages)
+
+`.github/workflows/pages.yml` publikuje migawkę aplikacji na GitHub Pages (`https://<konto>.github.io/edge/`):
+
+1. Przywraca bazę PGlite z gałęzi `data` (jeden commit z `pglite-live.tar.gz`, nadpisywany przy każdym przebiegu).
+2. `npm run ci:refresh` — analiza dnia (od 15:00 także jutra), rozliczenie, ponowne sprawdzenie nóg kuponów; potem przycięcie bazy (bez cache dostawców, kursy i analizy starsze niż 14 dni poza tymi z kuponów).
+3. Zapisuje bazę z powrotem na gałąź `data`.
+4. `npm run build:static` — `next build` z `NEXT_PUBLIC_EDGE_STATIC=1` i `output: "export"`; trasy API i logowanie są na czas budowania odkładane na bok. Każdy proces renderujący czyta własną kopię bazy.
+5. `scripts/check-static-links.mjs` sprawdza, czy każdy wewnętrzny link prowadzi do wygenerowanej strony; potem wdrożenie.
+
+Harmonogram: 7:30, 12:30 i 17:30 (czas zimowy), ręcznie z zakładki Actions („Run workflow”), a push na `main` tylko przebudowuje strony. Migawka zawiera strony dni od wczoraj do +2, przebiegi z tych dni, wydarzenia, które przeszły filtr kursu, oraz wszystkie nogi kuponów. Nie ma w niej przycisku analizy, logowania ani zmiany ustawień — to wymaga serwera (`npm run dev`, Vercel).
+
+Dni, przebiegi i filtry są w ścieżce URL (`/coupons/2026-12-12`, `/events/day/…`, `/analysis/run/42`, `/history/runs`, `/performance/brutto/football`), więc te same adresy działają z serwerem i bez niego. Identyfikator wydarzenia w adresie ma `~` zamiast `:`.
+
 ## Ograniczenia
 
 - Adaptery API-Sports, api-tennis.com, ArbiScan i Odds-API.io są zbudowane według dokumentacji, ale bez kluczy nie zostały przetestowane na prawdziwych odpowiedziach. Betclic i Flashscore są przetestowane na prawdziwych danych.

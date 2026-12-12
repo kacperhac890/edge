@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { appMode, env } from "../env";
@@ -41,8 +42,16 @@ async function connect(): Promise<Db> {
   const { migrate } = await import("drizzle-orm/pglite/migrator");
   // DEMO and LIVE never share a database: synthetic history must not mix
   // with real recommendations (PostgreSQL via DATABASE_URL is LIVE-only use).
-  const dir = path.join(env.dataDir, appMode() === "LIVE" ? "pglite-live" : "pglite");
+  let dir = path.join(env.dataDir, appMode() === "LIVE" ? "pglite-live" : "pglite");
   fs.mkdirSync(dir, { recursive: true });
+  // A static build renders pages in several worker processes at once, and a
+  // PGlite directory takes one process: each worker reads its own copy.
+  if (process.env.NEXT_PUBLIC_EDGE_STATIC === "1" && process.env.NEXT_PHASE === "phase-production-build") {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), "edge-pglite-"));
+    fs.cpSync(dir, copy, { recursive: true });
+    process.on("exit", () => fs.rmSync(copy, { recursive: true, force: true }));
+    dir = copy;
+  }
   const client = new PGlite(dir);
   await client.waitReady;
   const db = drizzle(client, { schema });

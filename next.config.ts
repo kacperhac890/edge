@@ -8,7 +8,12 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];
 
+// GitHub Pages: a static snapshot of every view, built by .github/workflows/pages.yml.
+const staticSite = process.env.NEXT_PUBLIC_EDGE_STATIC === "1";
+const basePath = process.env.EDGE_BASE_PATH || undefined;
+
 const nextConfig: NextConfig = {
+  ...(staticSite ? { output: "export" as const, basePath, trailingSlash: true, images: { unoptimized: true } } : {}),
   // EDGE is a request-time analytics app: every view reads the latest analysis
   // run from the database, so pages render dynamically (no Cache Components).
   serverExternalPackages: ["@electric-sql/pglite", "pg"],
@@ -23,9 +28,14 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
-  },
+  // Static hosting serves no custom headers; with a server they go on every response.
+  ...(staticSite
+    ? {}
+    : {
+        async headers() {
+          return [{ source: "/:path*", headers: securityHeaders }];
+        },
+      }),
 };
 
 export default nextConfig;

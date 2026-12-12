@@ -6,6 +6,7 @@ import { ArrowDownUp, RotateCcw, Search } from "lucide-react";
 import { BOOKMAKER_LABEL, BOOKMAKERS, describePick, REJECTION_CODES, SPORT_LABEL, SPORTS, type RejectionCode } from "@/lib/domain";
 import { odds, pct } from "@/lib/format";
 import { formatTime, warsawHour } from "@/lib/time";
+import { eventHref, eventLinked } from "@/lib/links";
 import type { SlateRow } from "@/server/queries";
 import { SportIcon } from "../sport-icon";
 import { ConfidenceBadge, cx, EmptyState } from "../ui";
@@ -179,10 +180,12 @@ export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
             {filtered.map((r) => {
               const a = r.analysis;
               const started = new Date(r.startTime).getTime() <= now;
+              // A static snapshot carries pages for analysed events only.
+              const Row = eventLinked(a) ? Link : "div";
               return (
                 <li key={r.id} className="border-b border-line/60 last:border-b-0">
-                  <Link
-                    href={`/events/${encodeURIComponent(r.id)}`}
+                  <Row
+                    href={Row === "div" ? undefined! : eventHref(r.id)}
                     className={cx("row-hover grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 md:grid-cols-[64px_minmax(0,2.2fr)_minmax(0,2fr)_90px_90px_28px] md:gap-4 md:px-5", started && "opacity-70")}
                   >
                     <span className="num text-[0.85rem] text-ink-2">
@@ -221,7 +224,7 @@ export function EventsTable({ rows, now }: { rows: SlateRow[]; now: number }) {
                     <span className="hidden text-ink-3 md:block" aria-hidden>
                       →
                     </span>
-                  </Link>
+                  </Row>
                 </li>
               );
             })}

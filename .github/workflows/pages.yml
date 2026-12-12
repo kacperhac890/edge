@@ -1,0 +1,106 @@
+# EDGE on GitHub Pages: a static snapshot of the app, refreshed by this workflow.
+# Each scheduled run restores the database from the `data` branch, runs the
+# analysis (Betclic + Flashscore), stores the database back, builds every page
+# and publishes it. A push to main only rebuilds the pages from the stored data.
+name: Strona (GitHub Pages)
+
+on:
+  schedule:
+    # 7:30, 12:30 and 17:30 in Warsaw in winter (an hour later in summer). GitHub may start runs late.
+    - cron: "30 6,11,16 * * *"
+  workflow_dispatch:
+    inputs:
+      analyse:
+        description: "Uruchom analizę przed publikacją"
+        type: boolean
+        default: true
+      days:
+        description: "Dni do analizy (RRRR-MM-DD, spacja między nimi); puste = dziś, po 15:00 też jutro"
+        type: string
+        default: ""
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  TZ: Europe/Warsaw
+  EDGE_SCHEDULER: "off"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Przywróć bazę danych
+        run: |
+          if git fetch --depth=1 origin data 2>/dev/null; then
+            mkdir -p .data
+            git show FETCH_HEAD:pglite-live.tar.gz | tar -xzf - -C .data
+            echo "Baza przywrócona z gałęzi data"
+          else
+            echo "Brak gałęzi data — pierwsza analiza zaczyna od pustej bazy"
+          fi
+
+      - name: Analiza
+        id: analyse
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.analyse)
+        env:
+          DAYS: ${{ inputs.days }}
+        # DAYS is split into words on purpose (several days); the script ignores anything that is not a date.
+        run: npm run ci:refresh -- $DAYS
+
+      - name: Zapisz bazę danych (gałąź data)
+        if: steps.analyse.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf "$RUNNER_TEMP/pglite-live.tar.gz" -C .data pglite-live
+          ls -lh "$RUNNER_TEMP/pglite-live.tar.gz"
+          snap="$RUNNER_TEMP/data-branch"
+          mkdir -p "$snap" && cp "$RUNNER_TEMP/pglite-live.tar.gz" "$snap/"
+          cd "$snap"
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pglite-live.tar.gz
+          git commit -qm "Baza EDGE po analizie $(date '+%Y-%m-%d %H:%M')"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+
+      - name: Zbuduj stronę statyczną
+        run: npm run build:static
+        env:
+          EDGE_BASE_PATH: /${{ github.event.repository.name }}
+
+      - name: Sprawdź linki
+        run: node scripts/check-static-links.mjs "/${{ github.event.repository.name }}"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

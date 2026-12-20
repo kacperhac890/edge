@@ -19,7 +19,7 @@ export async function CouponsView({ date, minDate }: { date: string; minDate?: s
     <div className="space-y-8">
       <PageHeader
         title="Kupony AKO"
-        sub={`${coupons.length} ${plural(coupons.length, "kupon", "kupony", "kuponów")} · AKO: zdarzenia ${odds(settings.legOddsMin)}–${odds(settings.legOddsMax)}, kupon ${odds(settings.couponOddsMin)}–${odds(settings.couponOddsMax)}${settings.shortEnabled ? ` · krótkie: 2–${settings.shortMaxLegs} zdarzenia ${odds(settings.shortLegOddsMin)}–${odds(settings.shortLegOddsMax)}, kupon ${odds(settings.shortCouponOddsMin)}–${odds(settings.shortCouponOddsMax)}` : ""} · każde wydarzenie najwyżej raz dziennie`}
+        sub={`${coupons.length} ${plural(coupons.length, "kupon", "kupony", "kuponów")} · AKO: ${settings.minLegs === settings.maxLegs ? settings.maxLegs : `${settings.minLegs}–${settings.maxLegs}`} zdarzenia po ${odds(settings.legOddsMin)}–${odds(settings.legOddsMax)}, kupon ${odds(settings.couponOddsMin)}–${odds(settings.couponOddsMax)}${settings.shortEnabled ? ` · krótkie: 2–${settings.shortMaxLegs} zdarzenia ${odds(settings.shortLegOddsMin)}–${odds(settings.shortLegOddsMax)}, kupon ${odds(settings.shortCouponOddsMin)}–${odds(settings.shortCouponOddsMax)}` : ""} · każde wydarzenie najwyżej raz dziennie`}
         actions={<DateNav date={date} href={(d) => couponsHref(d, today)} maxFuture={ANALYSIS_DAYS_AHEAD} minDate={minDate} />}
       />
       {appMode() === "DEMO" ? <DemoNotice compact /> : null}

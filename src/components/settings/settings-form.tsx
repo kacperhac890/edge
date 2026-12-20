@@ -12,6 +12,7 @@ const FIELD: Record<string, string> = {
   legOddsMax: "Kurs zdarzenia — maks.",
   couponOddsMin: "Kurs kuponu — min.",
   couponOddsMax: "Kurs kuponu — maks.",
+  minLegs: "Min. zdarzeń na kuponie",
   maxLegs: "Maks. zdarzeń na kuponie",
   maxCoupons: "Maks. kuponów dziennie",
   maxPerCompetition: "Maks. z jednej ligi",
@@ -53,7 +54,7 @@ export function SettingsForm({ initial, readOnly }: { initial: Settings; readOnl
   const [s, setS] = useState<Settings>(initial);
   const [status, setStatus] = useState<{ kind: "idle" | "saving" | "saved" | "error"; errors?: string[] }>({ kind: "idle" });
   const dirty = JSON.stringify(s) !== JSON.stringify(initial);
-  const minLegs = Math.max(2, Math.ceil(Math.log(s.couponOddsMin) / Math.log(s.legOddsMax) - 1e-9));
+  const minLegs = Math.max(2, s.minLegs, Math.ceil(Math.log(s.couponOddsMin) / Math.log(s.legOddsMax) - 1e-9));
 
   const num = (k: NumKey) => ({
     value: Number.isFinite(s[k]) ? String(s[k]) : "",
@@ -95,6 +96,7 @@ export function SettingsForm({ initial, readOnly }: { initial: Settings; readOnl
         <Num label="Kurs zdarzenia — maks." step="0.01" {...num("legOddsMax")} />
         <Num label="Kurs kuponu — min." step="0.01" {...num("couponOddsMin")} />
         <Num label="Kurs kuponu — maks." step="0.01" {...num("couponOddsMax")} />
+        <Num label="Min. zdarzeń na kuponie" step="1" {...num("minLegs")} />
         <Num label="Maks. zdarzeń na kuponie" step="1" {...num("maxLegs")} />
         <Num label="Maks. kuponów dziennie" step="1" {...num("maxCoupons")} />
         <Num label="Maks. z jednej ligi na kupon" step="1" {...num("maxPerCompetition")} />

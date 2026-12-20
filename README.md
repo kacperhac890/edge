@@ -1,6 +1,6 @@
 # EDGE — analiza wydarzeń sportowych i kupony AKO
 
-EDGE codziennie pobiera terminarz wydarzeń i kursy polskich bukmacherów, analizuje każde wydarzenie modelem właściwym dla dyscypliny i buduje kupony AKO (zdarzenia 1,20–1,30, kupon 3,00–4,00, do 4 dziennie) oraz kupony krótkie (2–3 zdarzenia 1,40–2,00, kupon 3,40–3,70, do 2 dziennie) — tylko wtedy, gdy jakość danych i analizy na to pozwala.
+EDGE codziennie pobiera terminarz wydarzeń i kursy polskich bukmacherów, analizuje każde wydarzenie modelem właściwym dla dyscypliny i buduje kupony AKO (4 zdarzenia po 1,50–2,20, kupon 8,00–10,00, do 4 dziennie) oraz kupony krótkie (2–3 zdarzenia 1,40–2,00, kupon 3,40–3,70, do 2 dziennie) — tylko wtedy, gdy jakość danych i analizy na to pozwala.
 
 > **Tylko dla osób pełnoletnich.** EDGE szacuje prawdopodobieństwa — nie gwarantuje wyników. Hazard wiąże się z ryzykiem utraty pieniędzy. Pomoc: 801 889 880.
 

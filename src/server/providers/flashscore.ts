@@ -16,6 +16,7 @@ import {
   isEmptyBody,
   metricsFromStats,
   parseDayList,
+  parseFinalResult,
   parseH2H,
   parseMatchStats,
   parsePeriodScores,
@@ -27,8 +28,9 @@ import {
   type FsPastMatch,
   type FsStanding,
 } from "./flashscore-proto";
+import { parseMarketOdds, type MarketConsensus } from "./flashscore-odds";
 import { participantSimilarity } from "./matching";
-import type { Absence, EventDossier, H2HMatch, ProviderInfo, RecentMatch, SideDossier } from "./types";
+import type { Absence, EventDossier, FinalResult, H2HMatch, ProviderInfo, RecentMatch, SideDossier } from "./types";
 
 /**
  * Flashscore — statistics, form, H2H, league tables, injuries and line-ups for
@@ -43,6 +45,7 @@ export const FS_SOURCE = "flashscore";
 const SITE = "https://www.flashscore.com";
 const FEED = "https://global.flashscore.ninja/2/x/feed/";
 const GQL = "https://2.ds.lsapp.eu/pq_graphql";
+const ODDS = "https://global.ds.lsapp.eu/odds/pq_graphql";
 const CONCURRENCY = 8;
 const MIN_GAP_MS = 45;
 const TIMEOUT_MS = 20_000;
@@ -491,6 +494,27 @@ export async function flashscoreDossier(sport: Sport, m: FsMatch, swapped: boole
     fetchedAt: asOf.toISOString(),
   };
   return swapped ? swapDossier(d) : d;
+}
+
+/**
+ * What the other Polish bookmakers think of an event already linked to
+ * Flashscore. Not cached: prices move and the bodies are large.
+ */
+export async function flashscoreMarket(sport: Sport, id: string, swapped: boolean): Promise<MarketConsensus> {
+  const text = await get(`${ODDS}?_hash=oce&eventId=${encodeURIComponent(id)}&projectId=2&geoIpCode=PL&geoIpSubdivisionCode=PL14`, 0, false);
+  return parseMarketOdds(text ? JSON.parse(text) : null, sport, swapped);
+}
+
+/** Final result of an event already linked to Flashscore; the score is in the caller's home/away order. */
+export async function flashscoreResult(sport: Sport, id: string, swapped: boolean): Promise<FinalResult | null> {
+  const core = await feed(`dc_1_${id}`, 0);
+  const quick = parseFinalResult(sport, core, [], swapped);
+  const needsPeriods = /DA÷3¬/.test(core) && (sport === "hockey" || /DB÷1[01]¬/.test(core));
+  if (!needsPeriods) return quick;
+  const periods = parsePeriodScores(await feed(`df_sur_1_${id}`, 0));
+  // Hockey always settles on 60 minutes: without the periods the score could include overtime.
+  if (sport === "hockey" && periods.length < 3) return null;
+  return parseFinalResult(sport, core, periods, swapped);
 }
 
 export async function flashscoreHealth(): Promise<{ ok: boolean; detail: string }> {

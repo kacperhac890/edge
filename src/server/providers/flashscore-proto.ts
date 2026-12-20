@@ -1,4 +1,5 @@
 import type { Sport } from "@/lib/domain";
+import type { FinalResult } from "./types";
 
 /**
  * Flashscore's own data protocol, as used by flashscore.com and documented by
@@ -306,6 +307,42 @@ export function parsePeriodScores(text: string): Array<[number, number]> {
     }
   }
   return out;
+}
+
+/** Sports whose Betclic markets settle on regulation time, and how many periods that is. */
+const REGULATION_PERIODS: Partial<Record<Sport, number>> = { football: 2, handball: 2, rugby: 2, hockey: 3 };
+
+/**
+ * Final result from `dc_1_<id>` (DA: 1 scheduled, 2 live, 3 over; DB: stage code;
+ * DE/DF: final score) and, when the match needed more than regulation, the
+ * per-period scores. Anything not understood returns null: the pick then stays
+ * pending instead of being graded on a guess.
+ */
+export function parseFinalResult(sport: Sport, core: string, periods: Array<[number, number]>, swapped: boolean): FinalResult | null {
+  const r = parseRecords(core)[0];
+  if (!r?.DA) return null;
+  const out = (status: FinalResult["status"], h = 0, a = 0, detail: FinalResult["detail"] = {}, note = ""): FinalResult => {
+    const [home, away] = swapped ? [a, h] : [h, a];
+    return { status, home, away, detail, label: status === "finished" ? `${home}:${away}${note}` : note };
+  };
+  if (r.DA === "1") return r.DB === "4" ? out("postponed", 0, 0, {}, "przełożony") : out("scheduled");
+  if (r.DA === "2") return out("live");
+  if (r.DA !== "3") return null;
+  if (r.DB === "4") return out("postponed", 0, 0, {}, "przełożony");
+  // Cancelled, walkover, abandoned, awarded: no result played out on the pitch.
+  if (["5", "9", "37", "54"].includes(r.DB)) return out("cancelled", 0, 0, {}, "nierozegrany");
+  const h = int(r.DE);
+  const a = int(r.DF);
+  if (h == null || a == null) return null;
+  if (r.DB === "8") return out("finished", h, a, { retired: true }, " (krecz)");
+  if (!["3", "10", "11"].includes(r.DB)) return null;
+  const n = REGULATION_PERIODS[sport];
+  if (!n || (r.DB === "3" && sport !== "hockey")) return out("finished", h, a);
+  if (periods.length < n) return r.DB === "3" ? out("finished", h, a) : null;
+  const rh = periods.slice(0, n).reduce((s, p) => s + p[0], 0);
+  const ra = periods.slice(0, n).reduce((s, p) => s + p[1], 0);
+  const fin = swapped ? `${a}:${h}` : `${h}:${a}`;
+  return out("finished", rh, ra, { afterRegulation: swapped ? { home: ra, away: rh } : { home: rh, away: ra } }, r.DB === "3" ? "" : ` (${fin} po dogr.)`);
 }
 
 /**

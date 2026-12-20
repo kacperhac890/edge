@@ -44,7 +44,7 @@ export function WhyThisPick({
 
       <dl className={cx("grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl bg-bg-deep/50 p-4", !compact && "sm:grid-cols-4")}>
         <Num k="Model" v={pct(modelProb, 1)} hint="Prawdopodobieństwo z modelu statystycznego dyscypliny" />
-        <Num k="Rynek (bez marży)" v={pct(marketProb, 1)} hint="Kurs po usunięciu marży metodą potęgową — mediana bukmacherów" />
+        <Num k="Rynek (bez marży)" v={pct(marketProb, 1)} hint="Szansa według kursów innych bukmacherów po usunięciu marży (mediana); gdy wycenia ich mniej niż 3 — według kursu z oferty" />
         <Num k="Ocena łączna" v={pct(blendedProb, 1)} hint="Model i rynek łączone w skali logitowej; waga modelu zależy od jakości danych" />
         <Num k="Wartość / jednostkę" v={signedPct(ev)} hint="EV przy kursie wybranego bukmachera" tone={ev != null && ev >= 0 ? "text-win" : "text-ink"} />
         <div className={cx("col-span-2", !compact && "sm:col-span-4")}>

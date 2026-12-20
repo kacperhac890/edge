@@ -18,7 +18,8 @@ import { settleCoupon, settlePick } from "./settlement";
 import { analyseEvent, type AnalysisResult, type EventInput, type Quote } from "./selection";
 import { computeCoverage, type SourceAttempt } from "./coverage";
 import { collectStats, type ProviderTally, type TargetEvent } from "./stats-chain";
-import { lineupStatus } from "../providers/flashscore";
+import { flashscoreMarket, flashscoreResult, lineupStatus } from "../providers/flashscore";
+import type { MarketConsensus } from "../providers/flashscore-odds";
 import { deadlineHit } from "../lib/deadline";
 
 /**
@@ -408,6 +409,7 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
     const dossierTargets = isDemo ? candidates : candidates.slice(0, env.dossierCap);
 
     const attemptsByEvent = new Map<string, SourceAttempt[]>();
+    const fsLinks = new Map<string, { id: string; swapped: boolean }>();
     const dossiers = await steps.run("stats", "Statystyki i kontekst", async () => {
       const out = new Map<string, EventDossier>();
       let failed = 0;
@@ -430,6 +432,7 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
         for (const [k, v] of res.dossiers) out.set(k, v);
         for (const [k, v] of res.attempts) attemptsByEvent.set(k, v);
         for (const t of res.tallies) providerLog.push({ role: "stats", t, ...(t.source === "flashscore" ? { requests: res.counters.requests, cacheHits: res.counters.cacheHits } : {}) });
+        for (const l of res.links) if (l.source === "flashscore") fsLinks.set(l.eventId, { id: l.externalId, swapped: Boolean((l.evidence as { swapped?: boolean } | null)?.swapped) });
         const linkRows = res.links.map((l) => ({ source: l.source, externalId: l.externalId, eventId: l.eventId, matchScore: l.confidence, kind: "stats", evidence: l.evidence }));
         for (const part of chunk(linkRows, 200)) {
           await db
@@ -504,31 +507,70 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
     });
 
     // ───────── 5–7. Prefilter → analysis → quality ─────────
+    const inputOf = (r: (typeof rows)[number]): EventInput => ({
+      id: r.id,
+      sport: r.sport as Sport,
+      homeName: r.homeName,
+      awayName: r.awayName,
+      competitionId: r.competitionId,
+      competitionName: r.competitionName,
+      tier: r.tier,
+      isFriendly: r.isFriendly,
+      startTime: r.startTime,
+      status: r.status,
+    });
+
+    // Second opinion on price: what the other Polish bookmakers think of every event
+    // the model can price. Without it no pick is HIGH, so a failure means fewer
+    // coupons, never unchecked ones.
+    const marketByEvent = new Map<string, MarketConsensus | null>();
+    if (isDemo || !env.flashscore) {
+      steps.skip("market", "Kursy innych bukmacherów", isDemo ? "Tryb DEMO — kilku bukmacherów w danych" : "Flashscore wyłączony — kursów nie da się potwierdzić");
+    } else {
+      await steps.run("market", "Kursy innych bukmacherów", async () => {
+        const targets = rows.filter((r) => {
+          const d = dossiers.get(r.id);
+          if (!d || !fsLinks.has(r.id)) return false;
+          const quotes = quotesFor(r.id);
+          return Boolean(analyseEvent(inputOf(r), d, quotes, settings, asOf).pick || (shortSettings && analyseEvent(inputOf(r), d, quotes, shortSettings, asOf).pick));
+        });
+        let failed = 0;
+        let lastError = "";
+        await pMap(targets, 6, async (r) => {
+          const l = fsLinks.get(r.id)!;
+          try {
+            marketByEvent.set(r.id, await flashscoreMarket(r.sport as Sport, l.id, l.swapped));
+          } catch (e) {
+            failed++;
+            lastError = e instanceof Error ? e.message : String(e);
+            marketByEvent.set(r.id, null);
+          }
+        });
+        if (failed) warn = true;
+        const priced = [...marketByEvent.values()].filter((m) => m && m.size).length;
+        return {
+          value: null,
+          status: failed ? "warn" : "ok",
+          detail: `Porównanie kursów dla ${priced} z ${targets.length} wydarzeń${failed ? ` · ${failed} błędów (${lastError})` : ""}`,
+        };
+      });
+    }
+
     const results = new Map<string, AnalysisResult>();
     for (const r of rows) {
-      const input: EventInput = {
-        id: r.id,
-        sport: r.sport as Sport,
-        homeName: r.homeName,
-        awayName: r.awayName,
-        competitionId: r.competitionId,
-        competitionName: r.competitionName,
-        tier: r.tier,
-        isFriendly: r.isFriendly,
-        startTime: r.startTime,
-        status: r.status,
-      };
+      const input = inputOf(r);
+      const market = marketByEvent.get(r.id);
       const attempts = attemptsByEvent.get(r.id);
       const d = dossiers.get(r.id) ?? null;
       // Coverage only for events whose statistics were actually requested.
       const pre = attempts ? computeCoverage({ sport: r.sport as Sport, calendarSource: r.source, quotes: quotesFor(r.id), inRange: inRange(r.id), dossier: d, attempts, modelTier: null }) : null;
       const linkInfo = pre ? { matchingError: pre.status === "MATCHING_ERROR", summary: pre.reasons.join(" ") } : undefined;
-      let a = analyseEvent(input, d, quotesFor(r.id), settings, asOf, linkInfo);
+      let a = analyseEvent(input, d, quotesFor(r.id), settings, asOf, linkInfo, market);
       // Short coupons: an event that is not HIGH in the standard window is analysed
       // again in the short window. One analysis is kept per event — the short one
       // when it qualifies, or when the standard window had no price at all.
       if (shortSettings && a.confidence !== "HIGH") {
-        const b = analyseEvent(input, d, quotesFor(r.id), shortSettings, asOf, linkInfo);
+        const b = analyseEvent(input, d, quotesFor(r.id), shortSettings, asOf, linkInfo, market);
         const noStandardPrice = a.stage === "prefilter" && a.rejectionCodes.includes("NO_ODDS_IN_RANGE") && b.stage !== "prefilter";
         if (b.confidence === "HIGH" || noStandardPrice) {
           b.detail.window = "short";
@@ -598,7 +640,11 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
     const poolFor = (s: typeof settings, window: "short" | undefined): LegCandidate[] => {
       const out: LegCandidate[] = [];
       for (const [id, a] of results) {
-        if (!a.pick || a.confidence !== "HIGH" || locked.has(id) || a.detail.window !== window) continue;
+        if (!a.pick || a.confidence !== "HIGH" || locked.has(id)) continue;
+        // The short pool may also take what the AKO coupons left over, if its price fits.
+        if (!window && a.detail.window) continue;
+        const offers = a.detail.offers.filter((o) => o.price >= s.legOddsMin - 1e-9 && o.price <= s.legOddsMax + 1e-9);
+        if (!offers.length) continue;
         const r = rowById.get(id)!;
         out.push({
           analysisId: analysisIds.get(id)!,
@@ -616,7 +662,7 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
           modelProb: a.modelProb ?? 0,
           ev: a.ev ?? 0,
           confidence: a.confidence,
-          offers: a.detail.offers.filter((o) => o.price >= s.legOddsMin - 1e-9 && o.price <= s.legOddsMax + 1e-9),
+          offers,
         });
       }
       return out;
@@ -676,7 +722,7 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
       };
     });
     // ───────── 10b. Short coupons (2–3 legs, higher prices) ─────────
-    // Built after the standard ones, from events analysed in the short window only,
+    // Built after the standard ones, from the HIGH events those left unused,
     // with the same builder and the same pre-publication checks.
     const shortPublished: Array<{ couponId: number; coupon: BuiltCoupon }> = [];
     if (!shortSettings) {
@@ -854,10 +900,19 @@ export async function settleDue(asOf = new Date()): Promise<{ checked: number; s
   const byEvent = new Map<string, typeof pending>();
   for (const row of pending) byEvent.set(row.event.id, [...(byEvent.get(row.event.id) ?? []), row]);
 
+  // Betclic publishes no results: its events are graded from the Flashscore match they were linked to.
+  const links = byEvent.size
+    ? await db
+        .select()
+        .from(schema.eventMappings)
+        .where(and(eq(schema.eventMappings.source, "flashscore"), eq(schema.eventMappings.kind, "stats"), inArray(schema.eventMappings.eventId, [...byEvent.keys()])))
+    : [];
+
   await pMap([...byEvent.values()], 4, async (rowsForEvent) => {
     const ev = rowsForEvent[0].event;
     const p = providers.results.find((r) => r.info.id === ev.source);
-    if (!p) return;
+    const link = env.flashscore ? links.find((l) => l.eventId === ev.id) : undefined;
+    if (!p && !link) return;
     const normalized: NormalizedEvent & { id: string } = {
       id: ev.id,
       source: ev.source,
@@ -871,7 +926,9 @@ export async function settleDue(asOf = new Date()): Promise<{ checked: number; s
     };
     let res;
     try {
-      res = await p.fetchResult(normalized, asOf);
+      res = p
+        ? await p.fetchResult(normalized, asOf)
+        : await flashscoreResult(ev.sport as Sport, link!.externalId, Boolean((link!.evidence as { swapped?: boolean } | null)?.swapped));
     } catch (e) {
       logger.warn("result fetch failed", { event: ev.id, error: e instanceof Error ? e.message : String(e) });
       return;
@@ -962,8 +1019,8 @@ export async function recheckUpcoming(asOf = new Date()): Promise<{ checked: num
       if (!available) alerts.push("Rynek zawieszony lub niedostępny u bukmachera");
       if (priceNow < pick.price - 0.015) alerts.push(`Kurs spadł z ${fmt(pick.price)} do ${fmt(priceNow)}`);
       if (priceNow > pick.price + 0.03) alerts.push(`Kurs wzrósł z ${fmt(pick.price)} do ${fmt(priceNow)} — rynek mógł zareagować na nowe informacje`);
-      // A short-coupon leg is priced above the standard window; its floor is the short one.
-      const floor = pick.price > settings.legOddsMax + 1e-9 ? settings.shortLegOddsMin : settings.legOddsMin;
+      // A leg priced below the AKO window comes from a short coupon; its floor is the short one.
+      const floor = pick.price < settings.legOddsMin - 1e-9 ? settings.shortLegOddsMin : settings.legOddsMin;
       if (priceNow < floor) alerts.push(`Kurs poniżej progu ${fmt(floor)}`);
     }
 

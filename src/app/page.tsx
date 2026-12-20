@@ -106,7 +106,7 @@ export default async function Dashboard() {
                   <tr className="text-left text-[0.72rem] text-ink-3">
                     <th className="px-4 pb-2 font-normal sm:px-6">Dyscyplina</th>
                     <th className="pb-2 pr-4 text-right font-normal">Wydarzenia</th>
-                    <th className="pb-2 pr-4 text-right font-normal" title="Kurs w przedziale 1,20–1,30 i komplet podstawowych danych">Analizowane</th>
+                    <th className="pb-2 pr-4 text-right font-normal" title="Kurs w przedziale zdarzenia i komplet podstawowych danych">Analizowane</th>
                     <th className="pb-2 pr-4 font-normal" title="Typy z oceną HIGH — jedyne dopuszczane na kupony">HIGH</th>
                     <th className="pb-2 pr-4 text-right font-normal sm:pr-6">Na kuponach</th>
                   </tr>

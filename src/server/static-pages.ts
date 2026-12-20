@@ -42,7 +42,9 @@ export async function staticRunIds(): Promise<number[]> {
     .select({ id: schema.analysisRuns.id })
     .from(schema.analysisRuns)
     .where(and(gte(schema.analysisRuns.slateDate, addDays(warsawDate(), -STATIC_WINDOW_BACK)), ne(schema.analysisRuns.status, "running")));
-  return rows.map((r) => r.id);
+  // With no analysis on those days the last one still gets its page; an export needs at least one.
+  const last = rows.length ? null : await latestRun();
+  return last ? [last.id] : rows.map((r) => r.id);
 }
 
 /** Analysed events on the days above, every coupon leg, and the slate the analysis page shows. */

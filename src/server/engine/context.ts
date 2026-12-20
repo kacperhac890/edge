@@ -19,7 +19,7 @@ export type Lean = "home" | "away" | "neutral" | "over" | "under";
 export interface Fact {
   id: string;
   /** Grouping used by the UI and the narrative. */
-  topic: "form" | "metrics" | "h2h" | "absences" | "schedule" | "lineups" | "motivation" | "venue" | "weather" | "volatility" | "standing" | "missing";
+  topic: "form" | "metrics" | "h2h" | "absences" | "schedule" | "lineups" | "motivation" | "venue" | "weather" | "volatility" | "standing" | "missing" | "market";
   lean: Lean;
   /** 0..1 — how much this fact should move a reader. */
   weight: number;

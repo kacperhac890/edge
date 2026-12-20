@@ -49,7 +49,7 @@ export interface CheckResult {
 const SEARCH_WIDTH = 24;
 
 export function minLegsFor(s: Settings) {
-  return Math.max(2, Math.ceil(Math.log(s.couponOddsMin) / Math.log(s.legOddsMax) - 1e-9));
+  return Math.max(2, s.minLegs, Math.ceil(Math.log(s.couponOddsMin) / Math.log(s.legOddsMax) - 1e-9));
 }
 
 export function buildCoupons(
@@ -91,7 +91,9 @@ export function buildCoupons(
           );
           return o ? [{ ...c, price: o.price, bookmaker: bm }] : [];
         })
-        .sort((a, b) => b.blendedProb - a.blendedProb || b.ev - a.ev);
+        // Best value first: in a wide price window the most probable legs are just the
+        // cheapest ones, and cheap legs alone never reach the coupon's total.
+        .sort((a, b) => b.ev - a.ev || b.blendedProb - a.blendedProb);
       const window = searchWindow(legs, settings);
       if (window.length < minLegs) continue;
       const found = search(window, settings, minLegs);
@@ -112,7 +114,7 @@ export function buildCoupons(
 }
 
 /**
- * The legs the search looks at: the most probable ones, but no sport takes more
+ * The legs the search looks at: the best-valued ones, but no sport takes more
  * than half the window — otherwise one dominant sport fills it and the per-sport
  * cap leaves nothing to combine with.
  */

@@ -3,7 +3,7 @@ import { BOOKMAKERS, SPORTS } from "./domain";
 
 /**
  * User-tunable engine settings. Defaults encode the product brief:
- * legs 1.20–1.30, coupon 3.00–4.00, quality over quantity.
+ * four legs at 1.50–2.20, coupon at least 8.00, quality over quantity.
  * A second, independent profile ("short" coupons) builds 2–3 legs at higher
  * prices to a total around 3.50 — the same HIGH-only bar, its own daily cap.
  */
@@ -14,6 +14,7 @@ export const SettingsSchema = z
     couponOddsMin: z.number().min(1.1).max(50),
     couponOddsMax: z.number().min(1.1).max(50),
     maxCoupons: z.number().int().min(1).max(10),
+    minLegs: z.number().int().min(2).max(10),
     maxLegs: z.number().int().min(2).max(10),
     minDataQuality: z.number().min(0.4).max(1),
     maxOddsAgeMinutes: z.number().int().min(2).max(240),
@@ -49,6 +50,11 @@ export const SettingsSchema = z
     message: "Przy tych kursach i liczbie zdarzeń nie da się osiągnąć minimalnego kursu kuponu",
     path: ["maxLegs"],
   })
+  .refine((s) => s.minLegs <= s.maxLegs, { message: "Minimalna liczba zdarzeń nie może być wyższa od maksymalnej", path: ["minLegs"] })
+  .refine((s) => Math.pow(s.legOddsMin, s.minLegs) <= s.couponOddsMax, {
+    message: "Przy tych kursach i liczbie zdarzeń każdy kupon przekroczy maksymalny kurs",
+    path: ["minLegs"],
+  })
   .refine((s) => s.shortLegOddsMin < s.shortLegOddsMax, { message: "Minimalny kurs zdarzenia krótkiego kuponu musi być niższy od maksymalnego", path: ["shortLegOddsMax"] })
   .refine((s) => s.shortCouponOddsMin < s.shortCouponOddsMax, { message: "Minimalny kurs krótkiego kuponu musi być niższy od maksymalnego", path: ["shortCouponOddsMax"] })
   .refine((s) => Math.pow(s.shortLegOddsMax, s.shortMaxLegs) >= s.shortCouponOddsMin, {
@@ -59,12 +65,13 @@ export const SettingsSchema = z
 export type Settings = z.infer<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
-  legOddsMin: 1.2,
-  legOddsMax: 1.3,
-  couponOddsMin: 3,
-  couponOddsMax: 4,
+  legOddsMin: 1.5,
+  legOddsMax: 2.2,
+  couponOddsMin: 8,
+  couponOddsMax: 10,
   maxCoupons: 4,
-  maxLegs: 7,
+  minLegs: 4,
+  maxLegs: 4,
   minDataQuality: 0.72,
   maxOddsAgeMinutes: 30,
   minMinutesToStart: 30,
@@ -101,6 +108,7 @@ export function shortProfile(s: Settings): Settings {
     legOddsMax: s.shortLegOddsMax,
     couponOddsMin: s.shortCouponOddsMin,
     couponOddsMax: s.shortCouponOddsMax,
+    minLegs: 2,
     maxLegs: s.shortMaxLegs,
     maxCoupons: s.shortMaxCoupons,
   };

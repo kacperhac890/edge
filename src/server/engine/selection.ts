@@ -12,6 +12,7 @@ import type { DataCoverage } from "./coverage";
 import { analyseContext, type ContextResult, type Fact, type Lean } from "./context";
 import { clamp, devigPower, logit, sigmoid } from "./math";
 import { runModel, type ModelOutput } from "./models";
+import { consensusKey, type MarketConsensus } from "../providers/flashscore-odds";
 
 /**
  * Three-stage selection:
@@ -22,6 +23,22 @@ import { runModel, type ModelOutput } from "./models";
  * Nothing here invents a probability: the model output is blended with the
  * de-vigged market and reported as an estimate with its inputs.
  */
+
+/**
+ * Weight of the sport model against the market. Graded on 1410 finished events
+ * (12–17 Dec 2026) any weight above ~0.1 made the probability worse, so the
+ * model only nudges it; its job is to veto picks the statistics contradict.
+ */
+export const MODEL_WEIGHT = 0.1;
+/** Other bookmakers that must price a selection before it can be HIGH. */
+export const MIN_MARKET_BOOKS = 3;
+/**
+ * Betclic's price against the other books' fair probability (price × p − 1).
+ * Below the floor the price is simply poor; above the cap it is, as a rule, not
+ * a bargain but stale or misread odds (such picks lost 10–23% in the same test).
+ */
+export const MARKET_VALUE_MIN = -0.03;
+export const MARKET_VALUE_MAX = 0.07;
 
 export interface Quote {
   bookmaker: Bookmaker;
@@ -74,6 +91,8 @@ export interface Candidate {
   /** The bookmaker's cut on this selection: 1 − price × fair probability. */
   margin: number | null;
   inRange: boolean;
+  /** Other bookmakers behind `marketProb` (absent = only the offering book's own odds). */
+  marketBooks?: number;
   note?: string;
 }
 
@@ -238,6 +257,8 @@ export function analyseEvent(
   asOf: Date,
   /** Why there is no dossier, when there is none: no source had data, or linking failed. */
   link?: { matchingError: boolean; summary: string },
+  /** Fair probabilities of other bookmakers; undefined = never asked, null = asked without result. */
+  market?: MarketConsensus | null,
 ): AnalysisResult {
   const detail = emptyDetail();
   const minutesToStart = (new Date(ev.startTime).getTime() - asOf.getTime()) / 60000;
@@ -317,7 +338,7 @@ export function analyseEvent(
     const k = key(q);
     groups.set(k, [...(groups.get(k) ?? []), q]);
   }
-  const weight = 0.4 * dataQuality; // the market is efficient; the model only nudges it
+  const weight = MODEL_WEIGHT * dataQuality;
   const candidates: Candidate[] = [];
   for (const [, qs] of groups) {
     const ref = qs[0];
@@ -332,7 +353,11 @@ export function analyseEvent(
     const fairs = qs
       .map((q) => fairProbability(usable, q.bookmaker, q))
       .filter((p): p is number => p != null);
-    const marketProb = fairs.length ? median(fairs) : null;
+    const view = market?.get(consensusKey(ref.market, ref.selection, ref.line));
+    const others = view && view.books >= MIN_MARKET_BOOKS ? view : null;
+    // Several books in the odds feed itself already form a market of their own.
+    const marketBooks = others?.books ?? (fairs.length >= MIN_MARKET_BOOKS ? fairs.length : undefined);
+    const marketProb = others ? others.prob : fairs.length ? median(fairs) : null;
     let blended: number | null = null;
     let evv: number | null = null;
     if (outcome) {
@@ -358,6 +383,7 @@ export function analyseEvent(
       edge: evv != null ? evv + (margin ?? 0) : null,
       margin,
       inRange: inRangeOffers.length > 0,
+      ...(marketBooks ? { marketBooks } : {}),
       note: outcome ? undefined : "Model nie wycenia tego rynku",
     });
   }
@@ -372,8 +398,24 @@ export function analyseEvent(
     return reject("risk", ["NO_MODEL"], detail, dataQuality);
   }
 
-  // Choose: highest EV, ties broken by probability. Prefer markets without push.
-  priced.sort((a, b) => (b.ev! - a.ev!) || (b.blended! - a.blended!));
+  // Choose: a price the market confirms, then one the statistics argue for, then highest EV.
+  const confirmed = (c: Candidate) => {
+    if (!c.marketBooks || c.marketProb == null) return false;
+    const v = c.bestPrice * c.marketProb - 1;
+    return v >= MARKET_VALUE_MIN - 1e-9 && v <= MARKET_VALUE_MAX + 1e-9;
+  };
+  const agreesWith = (c: Candidate) => c.modelWin! >= (c.marketProb ?? 0) - 0.02;
+  const argued = (c: Candidate) => {
+    const l = pickLean(c.market, c.selection);
+    if (l === "neutral") return false;
+    const own = c.market === "total" && c.line != null ? totalLineFacts(dossier, c.line, { home: ev.homeName, away: ev.awayName }) : [];
+    const fs = [...ctx.facts, ...own].filter((f) => f.lean === l && f.weight >= 0.12);
+    return fs.length >= 3 && fs.reduce((a, f) => a + f.weight, 0) >= 1;
+  };
+  // An event is judged by its best complete pick, not written off because a
+  // marginally better-priced one lacks arguments. The bar itself is below.
+  const rank = new Map(priced.map((c) => [c, (confirmed(c) ? 2 : 0) + (confirmed(c) && agreesWith(c) && argued(c) ? 1 : 0)]));
+  priced.sort((a, b) => rank.get(b)! - rank.get(a)! || b.ev! - a.ev! || b.blended! - a.blended!);
   const best = priced[0];
   const lean = pickLean(best.market, best.selection);
   detail.offers = best.offers;
@@ -382,6 +424,20 @@ export function analyseEvent(
   // Totals are argued by scoring history against this exact line, not by who is stronger.
   if (best.market === "total" && best.line != null) {
     ctx.facts.push(...totalLineFacts(dossier, best.line, { home: ev.homeName, away: ev.awayName }));
+    detail.facts = ctx.facts;
+  }
+  if (best.marketBooks && best.marketProb != null) {
+    const v = best.bestPrice * best.marketProb - 1;
+    ctx.facts.push({
+      id: "market-books",
+      topic: "market",
+      lean: "neutral",
+      weight: 0.3,
+      title: "Porównanie z innymi bukmacherami",
+      text: `${best.marketBooks} innych bukmacherów daje temu typowi średnio ${pctStr(best.marketProb)} szans (po odjęciu marży); kurs ${best.bestPrice.toFixed(2).replace(".", ",")} to ${evStr(v)} względem ich uczciwego kursu.`,
+      values: [String(best.marketBooks), pctStr(best.marketProb), evStr(v)],
+      source: "odds",
+    });
     detail.facts = ctx.facts;
   }
   // A neutral fact (e.g. "line-ups confirmed") is context, not an argument for a side.
@@ -425,12 +481,13 @@ export function analyseEvent(
   // Missing information already lowers data quality; only evidence against counts as a warning.
   const ambers = against.filter((f) => f.severity === "amber" && !f.unknown).length;
   const supportWeight = supporting.reduce((a, f) => a + f.weight, 0);
-  const agrees = best.modelWin! >= (best.marketProb ?? 0) - 0.02;
+  const agrees = agreesWith(best);
   let confidence: Confidence;
   if (
     dataQuality >= settings.minDataQuality &&
     edge >= settings.minEv &&
     agrees &&
+    confirmed(best) &&
     ambers <= 1 &&
     supporting.length >= 3 &&
     supportWeight >= 1
@@ -444,6 +501,15 @@ export function analyseEvent(
   if (confidence !== "HIGH") {
     if (dataQuality < settings.minDataQuality) detail.reasons.push(`Jakość danych ${Math.round(dataQuality * 100)}% (próg ${Math.round(settings.minDataQuality * 100)}%).`);
     if (edge < settings.minEv) detail.reasons.push(`Przewaga nad uczciwym kursem ${evStr(edge)} poniżej progu ${evStr(settings.minEv)} (marża bukmachera ${pctStr(best.margin ?? 0)}).`);
+    if (!best.marketBooks) detail.reasons.push(`Mniej niż ${MIN_MARKET_BOOKS} innych bukmacherów wycenia ten typ — kursu nie da się potwierdzić.`);
+    else if (!confirmed(best)) {
+      const v = best.bestPrice * best.marketProb! - 1;
+      detail.reasons.push(
+        v > 0
+          ? `Kurs jest o ${pctStr(v)} wyższy od uczciwego kursu innych bukmacherów — tak duża różnica zwykle oznacza nieaktualny kurs, nie okazję.`
+          : `Kurs jest o ${pctStr(-v)} niższy od uczciwego kursu innych bukmacherów.`,
+      );
+    }
     if (!agrees) detail.reasons.push("Model ocenia typ słabiej niż rynek.");
     if (ambers > 1) detail.reasons.push(`${ambers} sygnały ostrzegawcze.`);
     if (supporting.length < 3) detail.reasons.push(`Tylko ${supporting.length} mocne argumenty statystyczne za typem.`);

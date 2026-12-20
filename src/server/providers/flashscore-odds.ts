@@ -47,7 +47,8 @@ const median = (xs: number[]) => {
 const WITH_OVERTIME: Sport[] = ["basketball", "baseball"];
 const THREE_WAY: Sport[] = ["football", "hockey", "handball", "rugby"];
 
-export function parseMarketOdds(body: unknown, sport: Sport, swapped: boolean): MarketConsensus {
+/** `finished`: after kick-off Flashscore marks the last prices inactive; they are then the closing ones. */
+export function parseMarketOdds(body: unknown, sport: Sport, swapped: boolean, finished = false): MarketConsensus {
   const root = (body as { data?: { findOddsByEventId?: { odds?: RawRow[]; settings?: { bookmakers?: Array<{ bookmaker?: { id?: number; name?: string } }> } } } } | null)?.data?.findOddsByEventId;
   const out: MarketConsensus = new Map();
   if (!Array.isArray(root?.odds)) return out;
@@ -66,7 +67,7 @@ export function parseMarketOdds(body: unknown, sport: Sport, swapped: boolean): 
     const book = row.bookmakerId;
     if (book == null || own.has(book) || row.bettingScope !== scope || !Array.isArray(row.odds)) continue;
     const odds = row.odds
-      .filter((o) => o.active !== false)
+      .filter((o) => finished || o.active !== false)
       .map((o) => ({ who: o.eventParticipantId ?? null, price: Number(o.value), line: o.handicap?.value == null ? null : Number(o.handicap.value), selection: o.selection ?? null, yes: o.bothTeamsToScore ?? null }))
       .filter((o) => Number.isFinite(o.price) && o.price > 1);
 

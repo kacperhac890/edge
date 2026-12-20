@@ -301,6 +301,38 @@ export const sourceHealth = pgTable("source_health", {
   lastLatencyMs: integer("last_latency_ms"),
 });
 
+/**
+ * Prices above the market's fair price, published as a trial without stakes.
+ * Frozen like picks (migration 0004); only the settlement columns may change.
+ */
+export const valueBets = pgTable(
+  "value_bets",
+  {
+    id: serial("id").primaryKey(),
+    slateDate: date("slate_date", { mode: "string" }).notNull(),
+    /** Run that found it; not a foreign key, so old runs can be trimmed. */
+    runId: integer("run_id").notNull(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id),
+    market: text("market").notNull(),
+    selection: text("selection").notNull(),
+    line: doublePrecision("line"),
+    bookmaker: text("bookmaker").notNull(),
+    price: doublePrecision("price").notNull(),
+    fairProb: doublePrecision("fair_prob").notNull(),
+    books: integer("books").notNull(),
+    startTime: tsz("start_time").notNull(),
+    foundAt: tsz("found_at").notNull(),
+    result: text("result").notNull().default("PENDING"),
+    finalScore: text("final_score"),
+    /** Fair probability of the other bookmakers at kick-off; null when fewer than three priced it. */
+    closingProb: doublePrecision("closing_prob"),
+    settledAt: tsz("settled_at"),
+  },
+  (t) => [uniqueIndex("value_bets_event_uq").on(t.eventId)],
+);
+
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),

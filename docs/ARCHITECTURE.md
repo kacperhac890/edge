@@ -141,6 +141,12 @@ Stan na 2026-12-20 (56 472 mecze): typy 1,50–2,20 bez kontroli −5,0%, po kon
 
 Model siły drużyn (gole, strzały, strzały celne, rożne; nauka do 2023/24, ocena na 2024/25–2026/27) przegrał z samymi kursami i nic do nich nie dodał, dlatego nie wybiera typów. Wśród typów po kontroli kursu te, którym dawał co najmniej 5 pp. więcej niż rynek, miały wartość −0,8% wg kursów tuż przed meczem (wobec −2,3% wszystkich): blisko zera, nadal bez zysku i tylko około 1 na 9 typów.
 
+## Zawyżone kursy (próba na sucho)
+
+Krok `value` (`engine/value-bets.ts`, tabela `value_bets`, strona `/value`) szuka przy każdej analizie pojedynczych kursów Betclic o 0–10% wyższych od uczciwego kursu co najmniej 3 innych polskich bukmacherów; najwyżej jeden na wydarzenie, pierwszy znaleziony zostaje. Nie wpływa na kupony ani ich statystyki. Przy rozliczeniu zapisywany jest uczciwy kurs tuż przed meczem (`closing_prob`). Werdykt zapada po 300 typach z tym kursem: próba jest zaliczona tylko wtedy, gdy cały 95% przedział średniej przewagi leży powyżej zera. Progu i reguły nie zmieniać w trakcie próby.
+
+Podstawa (2026-12-20): w historii football-data.co.uk typy Bet365 powyżej średniej rynku miały względem kursów zamknięcia ok. +1% w sezonach 2019–24, ale −0,5% w 2024–26 (nieodróżnialne od zera). Na 1384 rozegranych meczach z oferty Betclic takich kursów było tuż przed meczem 23, więc samej skuteczności nie da się jeszcze ocenić. Surebetów po 12% podatku u pozostałych bukmacherów nie było (0 z 22 374 linii bramkowych i punktowych).
+
 ## Ograniczenia
 
 - Adaptery API-Sports, api-tennis.com, ArbiScan i Odds-API.io są zbudowane według dokumentacji, ale bez kluczy nie zostały przetestowane na prawdziwych odpowiedziach. Betclic i Flashscore są przetestowane na prawdziwych danych.

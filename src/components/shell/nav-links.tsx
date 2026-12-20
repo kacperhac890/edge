@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, ChartLine, Database, Ellipsis, History, LayoutGrid, ScanSearch, SlidersHorizontal, Ticket, X } from "lucide-react";
+import { BadgePercent, CalendarDays, ChartLine, Database, Ellipsis, History, LayoutGrid, ScanSearch, SlidersHorizontal, Ticket, X } from "lucide-react";
 import { NAV } from "./nav";
 import { cx } from "../ui";
 
-const ICONS = { LayoutGrid, CalendarDays, ScanSearch, Ticket, History, ChartLine, Database, SlidersHorizontal };
+const ICONS = { LayoutGrid, CalendarDays, ScanSearch, Ticket, BadgePercent, History, ChartLine, Database, SlidersHorizontal };
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

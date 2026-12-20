@@ -15,11 +15,12 @@ import { env } from "../env";
 import { buildCoupons, roundOdds, validateCoupon, type BuiltCoupon, type CheckResult, type LegCandidate } from "./coupons";
 import { buildFactSheet, templateNarrative } from "./narrative";
 import { settleCoupon, settlePick } from "./settlement";
-import { analyseEvent, type AnalysisResult, type EventInput, type Quote } from "./selection";
+import { analyseEvent, MIN_MARKET_BOOKS, type AnalysisResult, type EventInput, type Quote } from "./selection";
+import { findValueBet } from "./value-bets";
 import { computeCoverage, type SourceAttempt } from "./coverage";
 import { collectStats, type ProviderTally, type TargetEvent } from "./stats-chain";
 import { flashscoreMarket, flashscoreResult, lineupStatus } from "../providers/flashscore";
-import type { MarketConsensus } from "../providers/flashscore-odds";
+import { consensusKey, type MarketConsensus } from "../providers/flashscore-odds";
 import { deadlineHit } from "../lib/deadline";
 
 /**
@@ -528,12 +529,7 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
       steps.skip("market", "Kursy innych bukmacherów", isDemo ? "Tryb DEMO — kilku bukmacherów w danych" : "Flashscore wyłączony — kursów nie da się potwierdzić");
     } else {
       await steps.run("market", "Kursy innych bukmacherów", async () => {
-        const targets = rows.filter((r) => {
-          const d = dossiers.get(r.id);
-          if (!d || !fsLinks.has(r.id)) return false;
-          const quotes = quotesFor(r.id);
-          return Boolean(analyseEvent(inputOf(r), d, quotes, settings, asOf).pick || (shortSettings && analyseEvent(inputOf(r), d, quotes, shortSettings, asOf).pick));
-        });
+        const targets = rows.filter((r) => dossiers.has(r.id) && fsLinks.has(r.id));
         let failed = 0;
         let lastError = "";
         await pMap(targets, 6, async (r) => {
@@ -553,6 +549,20 @@ async function runLocked(opts: RunOpts): Promise<RunOutcome> {
           status: failed ? "warn" : "ok",
           detail: `Porównanie kursów dla ${priced} z ${targets.length} wydarzeń${failed ? ` · ${failed} błędów (${lastError})` : ""}`,
         };
+      });
+    }
+
+    // Prices above the others' fair price: a trial without stakes, apart from coupons and their statistics.
+    if (marketByEvent.size) {
+      await steps.run("value", "Zawyżone kursy", async () => {
+        const found = rows.flatMap((r) => {
+          if (r.status !== "scheduled" || (new Date(r.startTime).getTime() - asOf.getTime()) / 60000 < settings.minMinutesToStart) return [];
+          const b = findValueBet(quotesFor(r.id), marketByEvent.get(r.id), { asOf, maxAgeMinutes: settings.maxOddsAgeMinutes, bookmakers: settings.enabledBookmakers });
+          return b ? [{ slateDate, runId, eventId: r.id, market: b.market, selection: b.selection, line: b.line, bookmaker: b.bookmaker, price: b.price, fairProb: b.fairProb, books: b.books, startTime: r.startTime, foundAt: asOf.toISOString() }] : [];
+        });
+        // The first find stands: a later run never swaps it for a better-looking one.
+        const added = found.length ? await db.insert(schema.valueBets).values(found).onConflictDoNothing().returning({ id: schema.valueBets.id }) : [];
+        return { value: null, status: "ok" as const, detail: `${found.length} kursów powyżej uczciwego · ${added.length} nowych w próbie na sucho` };
       });
     }
 
@@ -896,9 +906,22 @@ export async function settleDue(asOf = new Date()): Promise<{ checked: number; s
     .innerJoin(schema.events, eq(schema.picks.eventId, schema.events.id))
     .where(and(eq(schema.picks.result, "PENDING"), lt(schema.picks.startTime, new Date(asOf.getTime() - 60 * 60000).toISOString())));
 
+  const pendingValue = await db
+    .select({ bet: schema.valueBets, event: schema.events })
+    .from(schema.valueBets)
+    .innerJoin(schema.events, eq(schema.valueBets.eventId, schema.events.id))
+    .where(and(eq(schema.valueBets.result, "PENDING"), lt(schema.valueBets.startTime, new Date(asOf.getTime() - 60 * 60000).toISOString())));
+
   let settled = 0;
-  const byEvent = new Map<string, typeof pending>();
-  for (const row of pending) byEvent.set(row.event.id, [...(byEvent.get(row.event.id) ?? []), row]);
+  type Due = { event: (typeof pending)[number]["event"]; picks: Array<(typeof pending)[number]["pick"]>; value: Array<(typeof pendingValue)[number]["bet"]> };
+  const byEvent = new Map<string, Due>();
+  const due = (event: Due["event"]) => {
+    const d = byEvent.get(event.id) ?? { event, picks: [], value: [] };
+    byEvent.set(event.id, d);
+    return d;
+  };
+  for (const row of pending) due(row.event).picks.push(row.pick);
+  for (const row of pendingValue) due(row.event).value.push(row.bet);
 
   // Betclic publishes no results: its events are graded from the Flashscore match they were linked to.
   const links = byEvent.size
@@ -908,8 +931,8 @@ export async function settleDue(asOf = new Date()): Promise<{ checked: number; s
         .where(and(eq(schema.eventMappings.source, "flashscore"), eq(schema.eventMappings.kind, "stats"), inArray(schema.eventMappings.eventId, [...byEvent.keys()])))
     : [];
 
-  await pMap([...byEvent.values()], 4, async (rowsForEvent) => {
-    const ev = rowsForEvent[0].event;
+  await pMap([...byEvent.values()], 4, async (item) => {
+    const ev = item.event;
     const p = providers.results.find((r) => r.info.id === ev.source);
     const link = env.flashscore ? links.find((l) => l.eventId === ev.id) : undefined;
     if (!p && !link) return;
@@ -938,10 +961,31 @@ export async function settleDue(asOf = new Date()): Promise<{ checked: number; s
     if (res.status === "postponed" && asOf.getTime() - new Date(ev.startTime).getTime() < 48 * 3600000) return;
     if (res.status === "live" || res.status === "scheduled") return;
     await db.update(schema.events).set({ status: res.status }).where(eq(schema.events.id, ev.id));
-    for (const { pick } of rowsForEvent) {
+    for (const pick of item.picks) {
       const r = settlePick(pick.market as Market, pick.selection as Selection, pick.line, res);
       if (r === "PENDING") continue;
       await db.update(schema.picks).set({ result: r, finalScore: res.label, settledAt: asOf.toISOString() }).where(eq(schema.picks.id, pick.id));
+      settled++;
+    }
+    if (!item.value.length) return;
+    // The other bookmakers' last prices before kick-off: the yardstick of the trial.
+    let closing: MarketConsensus | null = null;
+    if (link && res.status === "finished") {
+      try {
+        closing = await flashscoreMarket(ev.sport as Sport, link.externalId, Boolean((link.evidence as { swapped?: boolean } | null)?.swapped), true);
+      } catch (e) {
+        logger.warn("closing odds fetch failed", { event: ev.id, error: e instanceof Error ? e.message : String(e) });
+        return; // still pending: tried again at the next settlement
+      }
+    }
+    for (const b of item.value) {
+      const r = settlePick(b.market as Market, b.selection as Selection, b.line, res);
+      if (r === "PENDING") continue;
+      const view = closing?.get(consensusKey(b.market as Market, b.selection as Selection, b.line));
+      await db
+        .update(schema.valueBets)
+        .set({ result: r, finalScore: res.label, closingProb: view && view.books >= MIN_MARKET_BOOKS ? view.prob : null, settledAt: asOf.toISOString() })
+        .where(eq(schema.valueBets.id, b.id));
       settled++;
     }
   });

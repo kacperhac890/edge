@@ -29,6 +29,13 @@
       "when": 1797107369304,
       "tag": "0003_coupon_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797793441022,
+      "tag": "0004_value_bets",
+      "breakpoints": true
     }
   ]
 }

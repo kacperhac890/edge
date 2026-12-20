@@ -9,6 +9,7 @@ import type { RunCounts, RunStep } from "./db/schema";
 import type { Narrative } from "./engine/narrative";
 import type { CouponKind } from "@/lib/settings-schema";
 import type { AnalysisDetail } from "./engine/selection";
+import { valueTrial } from "./engine/value-bets";
 import { appMode, env } from "./env";
 import { EVALUATED_SOURCES, integratedSources } from "./providers/registry";
 import type { EventDossier } from "./providers/types";
@@ -641,3 +642,34 @@ export async function sourcesMonitor() {
     .slice(0, 25);
   return { run, providers, history, gaps, totals };
 }
+
+/** Trial of prices above the market's fair price: every find, newest day first, and the running verdict. */
+export async function valueBets() {
+  const db = await getDb();
+  const rows = await db
+    .select({ bet: schema.valueBets, event: schema.events })
+    .from(schema.valueBets)
+    .innerJoin(schema.events, eq(schema.valueBets.eventId, schema.events.id))
+    .orderBy(desc(schema.valueBets.startTime));
+  const bets = rows.map(({ bet: b, event: e }) => ({
+    id: b.id,
+    slateDate: b.slateDate,
+    startTime: b.startTime,
+    sport: e.sport as Sport,
+    competition: e.competitionName,
+    home: e.homeName,
+    away: e.awayName,
+    market: b.market as Market,
+    selection: b.selection as Selection,
+    line: b.line,
+    bookmaker: b.bookmaker as Bookmaker,
+    price: b.price,
+    fairProb: b.fairProb,
+    books: b.books,
+    result: b.result as Result,
+    finalScore: b.finalScore,
+    closingProb: b.closingProb,
+  }));
+  return { bets, trial: valueTrial(bets) };
+}
+export type ValueBetView = Awaited<ReturnType<typeof valueBets>>["bets"][number];

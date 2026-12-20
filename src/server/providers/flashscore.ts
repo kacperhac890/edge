@@ -500,9 +500,9 @@ export async function flashscoreDossier(sport: Sport, m: FsMatch, swapped: boole
  * What the other Polish bookmakers think of an event already linked to
  * Flashscore. Not cached: prices move and the bodies are large.
  */
-export async function flashscoreMarket(sport: Sport, id: string, swapped: boolean): Promise<MarketConsensus> {
+export async function flashscoreMarket(sport: Sport, id: string, swapped: boolean, finished = false): Promise<MarketConsensus> {
   const text = await get(`${ODDS}?_hash=oce&eventId=${encodeURIComponent(id)}&projectId=2&geoIpCode=PL&geoIpSubdivisionCode=PL14`, 0, false);
-  return parseMarketOdds(text ? JSON.parse(text) : null, sport, swapped);
+  return parseMarketOdds(text ? JSON.parse(text) : null, sport, swapped, finished);
 }
 
 /** Final result of an event already linked to Flashscore; the score is in the caller's home/away order. */

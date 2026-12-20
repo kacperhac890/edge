@@ -133,6 +133,14 @@ Analiza uruchamia się wyłącznie na żądanie: przycisk „Analizuj” na stro
 
 Dni, przebiegi i filtry są w ścieżce URL (`/coupons/2026-12-12`, `/events/day/…`, `/analysis/run/42`, `/history/runs`, `/performance/brutto/football`), więc te same adresy działają z serwerem i bez niego. Identyfikator wydarzenia w adresie ma `~` zamiast `:`.
 
+## Test zasad na historii (football-data.co.uk)
+
+`npm run backtest:football` pobiera wyniki i kursy 22 lig od sezonu 2019/20 (pamięć podręczna w `.data/football-data`) i przepuszcza je przez prawdziwą kontrolę kursu i generator kuponów (`src/server/backtest/football-history.ts`). Bet365 zastępuje Betclic, średnia rynku — innych bukmacherów. Uruchom po każdej zmianie progów lub profilu kuponów.
+
+Stan na 2026-12-20 (56 472 mecze): typy 1,50–2,20 bez kontroli −5,0%, po kontroli −2,6% (±1,4%); AKO 4 zdarzenia 8–10: trafione 11,1% przy szacowanych 11,0%, zwrot −7,3% (±13,6%); krótkie: trafione 27,2%, zwrot −5,8% (±7,5%). Kontrola kursu zmniejsza stratę, ale nie daje przewagi.
+
+Model siły drużyn (gole, strzały, strzały celne, rożne; nauka do 2023/24, ocena na 2024/25–2026/27) przegrał z samymi kursami i nic do nich nie dodał, dlatego nie wybiera typów. Wśród typów po kontroli kursu te, którym dawał co najmniej 5 pp. więcej niż rynek, miały wartość −0,8% wg kursów tuż przed meczem (wobec −2,3% wszystkich): blisko zera, nadal bez zysku i tylko około 1 na 9 typów.
+
 ## Ograniczenia
 
 - Adaptery API-Sports, api-tennis.com, ArbiScan i Odds-API.io są zbudowane według dokumentacji, ale bez kluczy nie zostały przetestowane na prawdziwych odpowiedziach. Betclic i Flashscore są przetestowane na prawdziwych danych.
